@@ -1,0 +1,159 @@
+/* ==========================================================
+   Style global des listes / datatables
+   Usage : <ElCard class="data-table-card"> ... </ElCard>
+   À importer une seule fois (ex. resources/js/app.js) :
+   import '../css/datatable.css'
+   ========================================================== */
+
+/* ---------- Carte ---------- */
+.data-table-card {
+  border-radius: 12px;
+}
+
+.data-table-card .el-card__header {
+  padding: 16px 20px;
+}
+
+/* ---------- En-tête ---------- */
+.data-table-card .card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.data-table-card .card-header__title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.data-table-card .card-header__title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.data-table-card .card-header__count {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+/* ---------- Barre d'outils ---------- */
+.data-table-card .toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 16px;
+}
+
+.data-table-card .toolbar__search {
+  width: 280px;
+}
+
+/* ---------- Tableau ---------- */
+.data-table-card .table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+
+.data-table-card .table-wrapper .el-table {
+  --el-table-header-bg-color: var(--el-fill-color-light);
+  min-width: 520px;
+}
+
+.data-table-card .table-wrapper .table-header {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  background-color: var(--el-fill-color-light) !important;
+}
+
+.data-table-card .table-wrapper .el-table__inner-wrapper::before {
+  display: none;
+}
+
+.data-table-card .role-name {
+  font-weight: 500;
+  color: var(--el-text-color-primary);
+}
+
+/* ---------- Liste mobile ---------- */
+.data-table-card .mobile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 80px;
+}
+
+.data-table-card .mobile-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px;
+  background: var(--el-bg-color);
+}
+
+.data-table-card .mobile-item__main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.data-table-card .mobile-item__main .role-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.data-table-card .mobile-item__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+/* ---------- Pagination ---------- */
+.data-table-card .pagination-container {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 0 0;
+  overflow-x: auto;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 767px) {
+  .data-table-card .el-card__header,
+  .data-table-card .el-card__body {
+    padding: 12px;
+  }
+
+  .data-table-card .card-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .data-table-card .card-header .is-block {
+    width: 100%;
+  }
+
+  .data-table-card .toolbar {
+    justify-content: stretch;
+  }
+
+  .data-table-card .toolbar__search {
+    width: 100%;
+  }
+
+  .data-table-card .pagination-container {
+    justify-content: center;
+  }
+}
