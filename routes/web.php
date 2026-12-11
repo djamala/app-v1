@@ -5,6 +5,7 @@ use App\Http\Controllers\CategorieController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\CommandeFournisseurController;
 use App\Http\Controllers\CreditController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FournisseurController;
 use App\Http\Controllers\InventaireController;
 use App\Http\Controllers\MailPreviewController;
@@ -50,9 +51,11 @@ if (str_ends_with((string) parse_url(env('APP_URL'), PHP_URL_HOST), '.test')) {
   })->whereIn('status', [403, 404, 500, 503])->name('errors.preview');
 }
 
-Route::get('/dashboard', function () {
-  return Inertia::render('Dashboard');
-})->middleware(['auth', 'verified'])->name('dashboard');
+// Route::get('/dashboard', function () {
+//   return Inertia::render('Dashboard');
+// })->middleware(['auth', 'verified'])->name('dashboard');
+
+Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::post('/notify/{type}', function (string $type) {
   return back()->toast('Notificação do servidor =)', $type);
@@ -149,7 +152,7 @@ Route::middleware('auth')->group(function () {
   Route::delete('/categories/{categorie}', [CategorieController::class, 'destroy'])->name('categories.destroy');
 
 
-  // ================================================================ 
+  // ================================================================
   // UNITÉS
   // ================================================================
   Route::get('/unites', [UniteController::class, 'index'])->name('unites.index');
@@ -216,6 +219,7 @@ Route::middleware('auth')->group(function () {
   Route::get('/rapports/stock/export',     [RapportStockController::class, 'export'])->name('rapports.stock.export');
   Route::get('/rapports/clients/export',   [RapportClientController::class, 'export'])->name('rapports.clients.export');
   Route::get('/rapports/financier/export', [RapportFinancierController::class, 'export'])->name('rapports.financier.export');
+
 
   Route::put('/user/locale', [UserLocaleController::class, 'update'])->name('user.locale.update');
 });
