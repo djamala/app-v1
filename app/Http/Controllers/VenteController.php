@@ -1,0 +1,379 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Exceptions\VenteException;
+use App\Models\Vente;
+use App\Services\CreditService;
+use App\Services\VenteService;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+
+class VenteController extends Controller
+{
+
+
+  public function index(Request $request)
+  {
+    $request->validate([
+      'date_debut' => 'nullable|date_format:Y-m-d',
+      'date_fin'   => 'nullable|date_format:Y-m-d',
+      'per_page'   => 'nullable|integer|in:10,25,50,100',
+      'statut'     => 'nullable|in:payee,credit,annulee',
+      'type_vente' => 'nullable|in:detail,gros',
+      'sort'       => 'nullable|in:id,numero_recu,created_at,total,montant_paye,reste_a_payer',
+      'direction'  => 'nullable|in:asc,desc',
+    ]);
+
+    $query = Vente::query()
+      ->with(['client:id,nom', 'user:id,name'])
+      ->withSum('lignes as nombre_articles', 'quantite');
+
+    // -----------------------------------------------------------
+    // Recherche
+    // -----------------------------------------------------------
+    if ($request->filled('search')) {
+      $query->where('numero_recu', 'like', '%' . $request->input('search') . '%');
+    }
+
+    // -----------------------------------------------------------
+    // Type de vente
+    // -----------------------------------------------------------
+    if ($request->filled('type_vente')) {
+      $query->where('type_vente', $request->input('type_vente'));
+    }
+
+    // -----------------------------------------------------------
+    // Statut (payée / crédit / annulée)
+    // -----------------------------------------------------------
+    // switch ($request->input('statut')) {
+    //   case 'payee':
+    //     $query->whereNull('annulee_at')
+    //       ->where('reste_a_payer', '<=', 0);
+    //     break;
+    //   case 'credit':
+    //     $query->whereNull('annulee_at')
+    //       ->where('reste_a_payer', '>', 0);
+    //     break;
+    //   case 'annulee':
+    //     $query->whereNotNull('annulee_at');
+    //     break;
+    // }
+
+    switch ($request->input('statut')) {
+      case 'payee':
+        $query->whereNull('annulee_at')->where('reste_a_payer', '<=', 0);
+        break;
+      case 'partielle':
+        $query->whereNull('annulee_at')
+          ->where('montant_paye', '>', 0)
+          ->where('reste_a_payer', '>', 0);
+        break;
+      case 'credit':
+        $query->whereNull('annulee_at')
+          ->where('montant_paye', '<=', 0)
+          ->where('reste_a_payer', '>', 0);
+        break;
+      case 'non_soldees':
+        $query->whereNull('annulee_at')->where('reste_a_payer', '>', 0);
+        break;
+      case 'annulee':
+        $query->whereNotNull('annulee_at');
+        break;
+    }
+
+    // -----------------------------------------------------------
+    // Dates
+    // -----------------------------------------------------------
+    $dateDebut = $request->date_debut;
+    $dateFin   = $request->date_fin;
+
+    if ($dateDebut && $dateFin && $dateDebut > $dateFin) {
+      [$dateDebut, $dateFin] = [$dateFin, $dateDebut];
+    }
+
+    if ($dateDebut) {
+      $query->where('created_at', '>=', Carbon::parse($dateDebut)->startOfDay());
+    }
+    if ($dateFin) {
+      $query->where('created_at', '<=', Carbon::parse($dateFin)->endOfDay());
+    }
+
+    // -----------------------------------------------------------
+    // Tri
+    // -----------------------------------------------------------
+    $allowedSorts = ['id', 'numero_recu', 'created_at', 'total', 'montant_paye', 'reste_a_payer'];
+    $sort = in_array($request->sort, $allowedSorts, true) ? $request->sort : 'created_at';
+    $direction = $request->direction === 'asc' ? 'asc' : 'desc';
+
+    // -----------------------------------------------------------
+    // Pagination (page 1 si filtres appliqués)
+    // -----------------------------------------------------------
+    $page = $request->hasAny(['search', 'type_vente', 'statut', 'date_debut', 'date_fin'])
+      ? 1
+      : $request->integer('page', 1);
+
+    $ventes = $query
+      ->orderBy($sort, $direction)
+      ->paginate($request->integer('per_page', 25), ['*'], 'page', $page)
+      ->withQueryString()
+      // ->through(fn(Vente $v) => [
+      //   'id'               => $v->id,
+      //   'numero_recu'      => $v->numero_recu,
+      //   'created_at'       => $v->created_at->toIso8601String(),
+      //   'client'           => $v->client ? [
+      //     'id'  => $v->client->id,
+      //     'nom' => $v->client->nom,
+      //   ] : null,
+      //   'user'             => $v->user ? [
+      //     'id'   => $v->user->id,
+      //     'name' => $v->user->name,
+      //   ] : null,
+      //   'type_vente'       => $v->type_vente,
+      //   'total'            => (float) $v->total,
+      //   'montant_paye'     => (float) $v->montant_paye,
+      //   'reste_a_payer'    => (float) $v->reste_a_payer,
+      //   'nombre_articles'  => (int) ($v->nombre_articles ?? 0),
+      //   'annulee_at'       => $v->annulee_at?->toIso8601String(),
+      //   'motif_annulation' => $v->motif_annulation,
+      // ]);
+
+      ->through(fn($v) => [
+        'id'               => $v->id,
+        'numero_recu'      => $v->numero_recu,
+        'created_at'       => $v->created_at->toIso8601String(),
+        'client'           => $v->client?->only(['id', 'nom']),
+        'user'             => $v->user?->only(['id', 'name']),
+        'type_vente'       => $v->type_vente,
+        'total'            => (float) $v->total,
+        'montant_paye'     => (float) $v->montant_paye,
+        'reste_a_payer'    => (float) $v->reste_a_payer,
+        'nombre_articles'  => (int) ($v->nombre_articles ?? 0),
+        'annulee_at'       => $v->annulee_at?->toIso8601String(),
+        'motif_annulation' => $v->motif_annulation,
+      ]);
+
+    return Inertia::render('ventes/Index', [
+      'ventes'  => $ventes,
+      'filters' => [
+        'search'     => $request->search,
+        'type_vente' => $request->type_vente,
+        'statut'     => $request->statut,
+        'date_debut' => $dateDebut,
+        'date_fin'   => $dateFin,
+        'sort'       => $sort,
+        'direction'  => $direction,
+        'per_page'   => $request->integer('per_page', 25),
+      ],
+    ]);
+  }
+
+  public function store(Request $request, VenteService $venteService)
+  {
+    $validated = $request->validate([
+      'uuid'                => 'nullable|uuid',
+      'lignes'              => 'required|array|min:1',
+      'lignes.*.produit_id' => 'required|exists:produits,id',
+      'lignes.*.quantite'   => 'required|integer|min:1',
+      'lignes.*.type_prix'  => 'nullable|in:auto,detail,gros',
+      'mode_paiement'       => 'required|in:comptant,credit,partiel',
+      'client_id'           => 'nullable|exists:clients,id',
+      'montant_paye'        => 'nullable|numeric|min:0',
+      'note'                => 'nullable|string',
+    ]);
+
+    // dd($validated);
+
+    $vente = $venteService->enregistrer(
+      $validated['lignes'],
+      $validated['mode_paiement'],
+      $validated['client_id'] ?? null,
+      (float) ($validated['montant_paye'] ?? 0),
+      $validated['note'] ?? null,
+    );
+
+    return redirect()
+      ->route('pos')
+      ->with('vente', $vente->load('lignes', 'client'));
+  }
+
+  // app/Http/Controllers/VenteController.php
+
+  public function annuler(Request $request, Vente $vente, VenteService $venteService)
+  {
+    $request->validate([
+      'motif' => 'required|string|min:5|max:500',
+    ]);
+
+    try {
+      $venteService->annuler($vente, $request->input('motif'));
+    } catch (\App\Exceptions\VenteException $e) {
+      return back()->withErrors(['motif' => $e->getMessage()]);
+    }
+
+    return redirect()
+      ->route('caisse.index')
+      ->with('success', "Vente {$vente->numero_recu} annulée.");
+  }
+
+  public function supprimerDefinitivement(Vente $vente): void
+  {
+    // Garde-fous
+    if ($vente->est_annulee === false) {
+      throw new VenteException('Annulez la vente avant de la supprimer.');
+    }
+
+    if ($vente->created_at->diffInHours(now()) > 24) {
+      throw new VenteException('Suppression impossible : vente de plus de 24h.');
+    }
+
+    if (! auth()->user()->isAdmin()) {
+      throw new VenteException('Seul un administrateur peut supprimer.');
+    }
+
+    DB::transaction(function () use ($vente) {
+      // Les mouvements de stock et crédits ont déjà été restitués
+      // lors de l'annulation → on peut supprimer en sécurité
+      $vente->lignes()->delete();
+      $vente->creditTransactions()->delete();
+      $vente->mouvementsStock()->delete();
+      $vente->delete(); // soft delete (grâce à SoftDeletes)
+    });
+  }
+
+  // app/Http/Controllers/VenteController.php
+
+  public function rembourser(Request $request, Vente $vente, CreditService $creditService)
+  {
+    $request->validate([
+      'montant' => 'required|numeric|min:1|max:' . $vente->reste_a_payer,
+      'note'    => 'nullable|string|max:500',
+      'mode_paiement' => 'required|in:espece,mobile_money,carte,virement',
+    ]);
+
+
+
+    if ($vente->annulee_at) {
+      return back()->withErrors(['montant' => 'Impossible de rembourser une vente annulée.']);
+    }
+
+    if ($vente->reste_a_payer <= 0) {
+      return back()->withErrors(['montant' => 'Cette vente est déjà soldée.']);
+    }
+
+    if (! $vente->client_id) {
+      return back()->withErrors(['montant' => 'Aucun client associé à cette vente.']);
+    }
+
+    DB::transaction(function () use ($vente, $request, $creditService) {
+      $montant = (float) $request->input('montant');
+
+      // 1. Réduire la dette client (transaction de crédit négative)
+      $creditService->enregistrerRemboursement(
+        $vente->client_id,
+        $montant,
+        $request->input('note') ?? "Remboursement vente {$vente->numero_recu}",
+        $request->input('mode_paiement')
+      );
+
+      // 2. Mettre à jour la vente
+      $vente->update([
+        'montant_paye'  => $vente->montant_paye + $montant,
+        'reste_a_payer' => max(0, $vente->reste_a_payer - $montant),
+      ]);
+    });
+
+    return redirect()
+      ->route('ventes.index')
+      ->with('success', "Remboursement de {$request->montant} F enregistré.");
+  }
+
+  public function show(Vente $vente)
+  {
+    $vente->load([
+      'client:id,nom,telephone',
+      'user:id,name',
+      'annuleePar:id,name',
+      'lignes.produit:id,nom,reference,prix_achat,prix_vente_detail,prix_vente_gros',
+      'mouvementsStock' => fn($q) => $q
+        ->with(['produit:id,nom,reference', 'user:id,name'])
+        ->latest('created_at'),
+      'creditTransactions' => fn($q) => $q
+        ->with('user:id,name')
+        ->latest('created_at'),
+    ]);
+
+    return Inertia::render('ventes/Show', [
+      'vente' => [
+        'id'              => $vente->id,
+        'uuid'            => $vente->uuid,
+        'numero_recu'     => $vente->numero_recu,
+        'type_vente'      => $vente->type_vente,
+        'total'           => (float) $vente->total,
+        'montant_paye'    => (float) $vente->montant_paye,
+        'reste_a_payer'   => (float) $vente->reste_a_payer,
+        'mode_paiement'   => $vente->mode_paiement,
+        'note'            => $vente->note,
+        'is_synced'       => (bool) $vente->is_synced,
+        'created_at'      => $vente->created_at?->toIso8601String(),
+        'updated_at'      => $vente->updated_at?->toIso8601String(),
+
+        // --- Statut / accesseurs
+        'est_payee'       => $vente->est_payee,
+        'est_a_credit'    => $vente->est_a_credit,
+        'est_annulee'     => $vente->est_annulee,
+        'nombre_articles' => $vente->nombre_articles,
+        'benefice'        => (float) $vente->benefice,
+        'annulee_at'      => $vente->annulee_at?->toIso8601String(),
+        'motif_annulation' => $vente->motif_annulation,
+
+        // --- Relations
+        'client' => $vente->client?->only(['id', 'nom', 'telephone']),
+        'user'   => $vente->user?->only(['id', 'name']),
+        'annulee_par' => $vente->annuleePar?->only(['id', 'name']),
+
+        // --- Lignes
+        'lignes' => $vente->lignes->map(fn($l) => [
+          'id'            => $l->id,
+          'produit_id'    => $l->produit_id,
+          'quantite'      => (int) $l->quantite,
+          'prix_unitaire' => (float) $l->prix_unitaire,
+          'total_ligne'   => (float) ($l->prix_unitaire * $l->quantite),
+          'produit'       => $l->produit?->only([
+            'id',
+            'nom',
+            'reference',
+          ]),
+        ])->values(),
+
+        // --- Mouvements de stock liés à cette vente
+        'mouvements_stock' => $vente->mouvementsStock->map(fn($m) => [
+          'id'             => $m->id,
+          'reference'      => $m->reference,
+          'type'           => $m->type,
+          'sens'           => $m->sens,
+          'est_entree'     => $m->est_entree,
+          'quantite'       => (int) $m->quantite,
+          'quantite_avant' => (int) $m->quantite_avant,
+          'quantite_apres' => (int) $m->quantite_apres,
+          'motif'          => $m->motif,
+          'is_synced'      => (bool) $m->is_synced,
+          'created_at'     => $m->created_at?->toIso8601String(),
+          'produit'        => $m->produit?->only(['id', 'nom', 'reference']),
+          'user'           => $m->user?->only(['id', 'name']),
+        ])->values(),
+
+        // --- Transactions de crédit liées
+        'credit_transactions' => $vente->creditTransactions->map(fn($t) => [
+          'id'         => $t->id,
+          'montant'    => (float) $t->montant,
+          'type'       => $t->type,
+          'created_at' => $t->created_at?->toIso8601String(),
+          'user'       => $t->user?->only(['id', 'name']),
+        ])->values(),
+      ],
+    ]);
+  }
+}

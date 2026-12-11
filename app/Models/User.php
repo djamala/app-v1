@@ -30,6 +30,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'password',
         'is_owner',
         'profile_photo_path',
+        'locale',
     ];
 
     /**

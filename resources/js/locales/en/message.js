@@ -77,17 +77,84 @@ export default {
       submit: 'Delete account'
     }
   },
+  // },
   navigation: {
+    // ==============================================================
+    // DASHBOARD
+    // ==============================================================
     dashboard: 'Dashboards',
     main: 'Main',
+
+    // ==============================================================
+    // CAISSE / VENTES
+    // ==============================================================
+    pos: 'Point of Sale',
+    pos_interface: 'Cash Register',
+    ventes: 'Sales',
+    remboursements: 'Refunds',
+
+    // ==============================================================
+    // GESTION (produits, stock, catégories)
+    // ==============================================================
+    gestion: 'Business Management',
+    products: 'Products',
+    stock: 'Stock',
+    stock_movements: 'Stock Movements',
+    categories: 'Categories',
+    inventaire: 'Inventories',
+    unites: 'Units',
+
+    // ==============================================================
+    // CLIENTS & CRÉDITS
+    // ==============================================================
+    clients: 'Customers',
+    client_list: 'Customer list',
+    credits: 'Credits',
+    unpaid: 'Unpaid Balances',
+
+    // ==============================================================
+    // FOURNISSEURS
+    // ==============================================================
+    suppliers: 'Suppliers',
+    supplier_list: 'Supplier List',
+    purchases: 'Purchase Orders',
+
+    // ==============================================================
+    // RAPPORTS
+    // ==============================================================
+    reports: 'Reports',
+    sales_report: 'Sales Report',
+    stock_report: 'Stock Report',
+    clients_report: 'Clients Report',
+    financial_report: 'Financial Report',
+
+    // ==============================================================
+    // UTILISATEURS
+    // ==============================================================
+    user_management: 'User Management',
+    users: 'Users',
+
+    // ==============================================================
+    // SÉCURITÉ
+    // ==============================================================
+    security: 'Security & Access',
+    roles: 'Roles',
+    permissions: 'Permissions',
+
+    // ==============================================================
+    // PARAMÈTRES
+    // ==============================================================
+    settings: 'Settings',
+    shop_settings: 'Shop Settings',
+    payment_methods: 'Payment Methods',
+    printing: 'Printing',
+
+    // ==============================================================
+    // COMPTE
+    // ==============================================================
     account: 'Account',
     profile: 'Profile',
-    logout: 'Log out',
-    gestion: 'Management',
-    users: 'Users',
-    roles: 'Rôles',
-    permissions: 'Permissions',
-    settings: 'Settings'
+    logout: 'Log out'
   },
   theme: {
     change: 'Change theme',

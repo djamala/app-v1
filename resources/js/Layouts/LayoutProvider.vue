@@ -1,6 +1,7 @@
 <script setup>
 const page = usePage()
 const { flush } = useToast()
+const elementLocale = useLocale()
 
 onMounted(() => nextTick(() => flush(page.props.flash?.toasts)))
 watch(
@@ -10,7 +11,7 @@ watch(
 </script>
 
 <template>
-  <ElConfigProvider :locale="useLocale()">
+  <ElConfigProvider :locale="elementLocale">
     <div style="min-height: 100vh; background: var(--el-bg-color-page)">
       <slot />
       <AppScrollToTop />

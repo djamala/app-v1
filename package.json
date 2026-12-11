@@ -46,6 +46,8 @@
     "@laravel/multiplex": "^0.4.1"
   },
   "dependencies": {
-    "lodash": "^4.18.1"
+    "apexcharts": "^8.10.0",
+    "lodash": "^4.18.1",
+    "vue3-apexcharts": "^1.11.3"
   }
 }

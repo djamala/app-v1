@@ -8,6 +8,9 @@ const { t } = useI18n({ useScope: 'global' })
 
 const isCollapsed = computed(() => layout.collapsed)
 
+// ---------------------------------------------------------------
+// Navigation visible (selon les permissions)
+// ---------------------------------------------------------------
 const featureItems = (item) => item.features ?? item.children ?? []
 const hasPermission = (permission) => (!permission ? true : can(permission))
 const isAllowed = (item) => hasPermission(item.can)
@@ -21,17 +24,9 @@ const visibleNav = computed(() =>
     .filter((item) => isAllowed(item) && (item.route || item.href || item.features.length > 0))
 )
 
-// const resolveHref = (item) => {
-//   if (item.route && typeof route === 'function') {
-//     try {
-//       return route(item.route)
-//     } catch {
-//       return item.href ?? '#'
-//     }
-//   }
-//   return item.href ?? '#'
-// }
-
+// ---------------------------------------------------------------
+// Résolution des liens
+// ---------------------------------------------------------------
 const resolveHref = (item) => {
   if (item.href) return item.href
   if (item.route && typeof route === 'function') {
@@ -50,72 +45,64 @@ const resolveHref = (item) => {
   return '#'
 }
 
+// Chemin seul (sans domaine) : '/clients/credits'
+const hrefPathOf = (item) => {
+  const href = resolveHref(item)
+  if (!href || href === '#') return null
+  try {
+    return new URL(href, window.location.origin).pathname
+  } catch {
+    return href
+  }
+}
+
+// ---------------------------------------------------------------
+// Détection du menu actif
+// ---------------------------------------------------------------
 const activeMenu = ref('')
 const openedMenus = ref([])
 
-/**
- * Vérifie si l'item correspond à l'URL courante.
- * - route nommée : utilise Ziggy avec wildcard pour matcher les sous-routes
- *   (ex: 'roles' matche roles.index, roles.create, roles.permissions…)
- * - href : match exact OU préfixe (ex: /roles matche /roles/2/permissions)
- */
-// const matchesCurrent = (item) => {
-//   // 1. Route nommée avec wildcard Ziggy
-//   if (item.route && typeof route === 'function') {
-//     // route().current('roles.*') matche roles.index, roles.create, roles.permissions…
-//     if (route().current(item.route) || route().current(item.route + '.*')) {
-//       return true
-//     }
-//   }
-
-//   // 2. Match par href
-//   const href = resolveHref(item)
-//   if (href && href !== '#') {
-//     // exact
-//     if (href === page.url) return true
-//     // préfixe : /roles doit matcher /roles/2/permissions
-//     if (page.url === href || page.url.startsWith(href + '/')) return true
-//   }
-
-//   return false
-// }
-
-const matchesCurrent = (item) => {
+// 2 = match par nom de route, 1 = match par préfixe d'URL, 0 = aucun
+const matchScore = (item) => {
   if (item.route && typeof route === 'function') {
-    if (
-      route().current(item.route) || // route exacte (dashboard, profile.edit)
-      route().current(item.route + '.*') || // sous-routes (roles.*)
-      route().current(item.route + '.index') // ressource index (roles.index)
-    ) {
-      return true
-    }
+    // 'credits.index' → base 'credits'
+    const base = item.route.replace(/\.index$/, '')
+    try {
+      if (route().current(item.route) || route().current(base) || route().current(base + '.*')) {
+        return 2
+      }
+    } catch {}
   }
 
-  const href = resolveHref(item)
-  if (href && href !== '#') {
-    if (href === page.url) return true
-    if (page.url.startsWith(href + '/')) return true
+  const hrefPath = hrefPathOf(item)
+  if (hrefPath) {
+    const path = page.url.split('?')[0]
+    if (path === hrefPath || path.startsWith(hrefPath + '/')) return 1
   }
 
-  return false
+  return 0
 }
 
+const matchesCurrent = (item) => matchScore(item) > 0
+
+// Garde le meilleur candidat : score le plus haut, puis chemin le plus long
 const findActiveMenu = () => {
-  // 1. Chercher d'abord un match parmi les features (plus spécifique)
-  for (const group of visibleNav.value) {
-    if (group.features && group.features.length > 0) {
-      for (const feature of group.features) {
-        if (matchesCurrent(feature)) {
-          return resolveHref(feature)
-        }
-      }
-    }
-    // 2. Puis les groupes directs
-    if (matchesCurrent(group)) {
-      return resolveHref(group)
+  let best = { href: null, score: 0, len: -1 }
+
+  const consider = (item) => {
+    const score = matchScore(item)
+    if (!score) return
+    const len = hrefPathOf(item)?.length ?? 0
+    if (score > best.score || (score === best.score && len > best.len)) {
+      best = { href: resolveHref(item), score, len }
     }
   }
-  return page.url
+
+  for (const group of visibleNav.value) {
+    group.features?.forEach(consider)
+    consider(group)
+  }
+  return best.href ?? page.url
 }
 
 const updateActive = () => {
@@ -141,6 +128,9 @@ watch(
   { immediate: true }
 )
 
+// ---------------------------------------------------------------
+// Handlers
+// ---------------------------------------------------------------
 const handleSelect = (index) => {
   activeMenu.value = index
   router.visit(index)
@@ -159,20 +149,6 @@ const logout = () => {
   router.post(route('logout'))
   layout.closeMobile()
 }
-
-// const matchScore = (item) => {
-//   if (!matchesCurrent(item)) return 0
-//   // route exacte = score max
-//   if (item.route && route().current(item.route)) return 3
-//   // route index explicite
-//   if (item.route && route().current(item.route + '.index')) return 2
-//   // wildcard
-//   if (item.route && route().current(item.route + '.*')) return 1
-//   // href exact
-//   if (resolveHref(item) === page.url) return 2
-//   // href préfixe
-//   return 1
-// }
 </script>
 
 <template>

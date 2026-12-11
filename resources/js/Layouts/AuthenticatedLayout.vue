@@ -118,6 +118,7 @@ const toggleSidebar = () => {
             <h1 style="margin: 0; font-size: 16px; font-weight: 600">{{ pageTitle }}</h1>
           </div>
           <div style="display: flex; align-items: center; gap: 4px">
+            <AppLocaleSwitcher />
             <AppUserMenu />
             <AppThemeSwitcher />
           </div>
