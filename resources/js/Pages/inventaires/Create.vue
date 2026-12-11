@@ -271,7 +271,7 @@ const annuler = () => router.visit(route('inventaires.index'))
           label="Catégorie"
           width="140"
         >
-          <template #default="{ row }">{{ row.categorie || '-' }}</template>
+          <template #default="{ row }">{{ row.categorie.nom || '-' }}</template>
         </ElTableColumn>
 
         <ElTableColumn
@@ -279,7 +279,7 @@ const annuler = () => router.visit(route('inventaires.index'))
           width="90"
           align="center"
         >
-          <template #default="{ row }">{{ row.unite || '-' }}</template>
+          <template #default="{ row }">{{ row.unite.nom || '-' }}</template>
         </ElTableColumn>
 
         <ElTableColumn
