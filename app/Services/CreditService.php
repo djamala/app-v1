@@ -12,6 +12,7 @@ class CreditService
 {
     /**
      * Accorde un crédit à un client (il doit de l'argent).
+     * Aucun argent n'est encaissé : pas de moyen de paiement.
      */
     public function accorderCredit(int $clientId, ?int $venteId, float $montant): CreditTransaction
     {
@@ -21,17 +22,21 @@ class CreditService
     /**
      * Enregistre un remboursement (le client paie sa dette).
      */
-    public function enregistrerRemboursement(int $clientId, float $montant, ?string $note = null, ?string $mode_paiement = null): CreditTransaction
-    {
+    public function enregistrerRemboursement(
+        int $clientId,
+        float $montant,
+        int $moyenPaiementId,
+        ?string $note = null
+    ): CreditTransaction {
         if ($montant <= 0) {
             throw new VenteException('Le montant du remboursement doit être positif.');
         }
 
-        return $this->enregistrer($clientId, null, -$montant, 'remboursement', $note, $mode_paiement);
+        return $this->enregistrer($clientId, null, -$montant, 'remboursement', $note, $moyenPaiementId);
     }
 
     /**
-     * Ajustement manuel (correction d'erreur).
+     * Ajustement manuel (correction d'erreur). Pas de moyen de paiement.
      */
     public function ajuster(int $clientId, float $montant, string $note): CreditTransaction
     {
@@ -47,40 +52,34 @@ class CreditService
         float $montant,
         string $type,
         ?string $note = null,
-        ?string $mode_paiement = null
+        ?int $moyenPaiementId = null
     ): CreditTransaction {
-        return DB::transaction(function () use ($clientId, $venteId, $montant, $type, $note, $mode_paiement) {
+        return DB::transaction(function () use ($clientId, $venteId, $montant, $type, $note, $moyenPaiementId) {
             $client = Client::lockForUpdate()->findOrFail($clientId);
             $client->update(['solde_actuel' => $client->solde_actuel + $montant]);
 
             return CreditTransaction::create([
-                'uuid'      => (string) Str::uuid(),
-                'client_id' => $clientId,
-                'vente_id'  => $venteId,
-                'montant'   => $montant,
-                'mode_paiement' => $mode_paiement,
-                'type'      => $type,
-                'note'      => $note,
-                'user_id'   => auth()->id(),
-                'is_synced' => true,
+                'uuid'              => (string) Str::uuid(),
+                'client_id'         => $clientId,
+                'vente_id'          => $venteId,
+                'montant'           => $montant,
+                'type'              => $type,
+                'moyen_paiement_id' => $moyenPaiementId,
+                'note'              => $note,
+                'user_id'           => auth()->id(),
+                'is_synced'         => true,
             ]);
         });
     }
 
-    /**
-     * Solde dû par un client.
-     */
     public function soldeDu(int $clientId): float
     {
         return (float) Client::findOrFail($clientId)->solde_actuel;
     }
 
-    /**
-     * Historique des transactions d'un client.
-     */
     public function historique(int $clientId)
     {
-        return CreditTransaction::with('vente')
+        return CreditTransaction::with(['vente', 'moyenPaiement'])
             ->where('client_id', $clientId)
             ->latest()
             ->get();

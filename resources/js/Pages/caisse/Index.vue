@@ -7,7 +7,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = defineProps({
   produits: { type: Array, default: () => [] },
-  clients: { type: Array, default: () => [] }
+  clients: { type: Array, default: () => [] },
+  moyens: { type: Array, default: () => [] }
 })
 
 // ---------------------------------------------------------------
@@ -188,12 +189,22 @@ const montantsRapides = computed(() => {
   return [...new Set([total.value, ...arrondis])].slice(0, 4)
 })
 
+// function ouvrirPaiement() {
+//   if (lignes.value.length === 0) return
+//   mode.value = 'comptant'
+//   clientId.value = null
+//   montantPaye.value = total.value
+//   note.value = ''
+//   dialogPaiement.value = true
+// }
+
 function ouvrirPaiement() {
   if (lignes.value.length === 0) return
   mode.value = 'comptant'
   clientId.value = null
   montantPaye.value = total.value
   note.value = ''
+  moyenId.value = props.moyens[0]?.id ?? null
   dialogPaiement.value = true
 }
 
@@ -205,8 +216,13 @@ function genererUuid() {
 
 function validerVente() {
   if (enCours.value) return
+
+  // Moyen de paiement requis seulement hors crédit
+  if (mode.value !== 'credit' && !moyenId.value) {
+    return ElMessage.warning('Sélectionnez un moyen de paiement.')
+  }
   if (mode.value !== 'comptant' && !clientId.value) {
-    return ElMessage.warning('Sélectionnez un client pour un paiement à crédit.')
+    return ElMessage.warning('Sélectionnez un client pour un paiement à crédit ou partiel.')
   }
   if (mode.value === 'comptant' && nombre(montantPaye.value) < total.value) {
     return ElMessage.warning('Le montant reçu est inférieur au total.')
@@ -218,6 +234,7 @@ function validerVente() {
   const payload = {
     uuid: genererUuid(),
     client_id: clientId.value,
+    moyen_paiement_id: mode.value === 'credit' ? null : moyenId.value,
     mode_paiement: mode.value,
     montant_paye: montantEncaisse.value,
     note: note.value,
@@ -264,6 +281,27 @@ function validerVente() {
   })
 }
 
+// const paiementValide = computed(() => {
+//   if (!moyenId.value) return false
+//   if (mode.value === 'comptant') return nombre(montantPaye.value) >= total.value
+//   if (mode.value === 'partiel') return !!clientId.value && montantEncaisse.value > 0 && montantEncaisse.value < total.value
+//   if (mode.value === 'credit') return !!clientId.value
+//   return false
+// })
+
+const paiementValide = computed(() => {
+  if (mode.value === 'comptant') {
+    return !!moyenId.value && nombre(montantPaye.value) >= total.value
+  }
+  if (mode.value === 'partiel') {
+    return !!moyenId.value && !!clientId.value && montantEncaisse.value > 0 && montantEncaisse.value < total.value
+  }
+  if (mode.value === 'credit') {
+    return !!clientId.value // ← pas de moyen requis
+  }
+  return false
+})
+
 function finaliserVente(ticket) {
   dialogPaiement.value = false
   viderPanier()
@@ -272,15 +310,16 @@ function finaliserVente(ticket) {
   dialogRecu.value = true
 }
 
-// function imprimerRecu() {
-//   const fenetre = window.open('', '_blank', 'width=380,height=600')
-//   if (!fenetre) return ElMessage.warning('Autorisez les fenêtres pop-up pour imprimer.')
-//   fenetre.document.head.innerHTML = '<title>Reçu</title><style>body{font:12px monospace;margin:8px}table{width:100%}</style>'
-//   fenetre.document.body.innerHTML = zoneRecu.value.innerHTML
-//   fenetre.focus()
-//   fenetre.print()
-//   fenetre.close()
-// }
+const moyenId = ref(null)
+
+// Sélection par défaut du premier moyen actif
+watch(
+  () => props.moyens,
+  (list) => {
+    if (!moyenId.value && list.length) moyenId.value = list[0].id
+  },
+  { immediate: true }
+)
 
 function imprimerRecu() {
   if (!recu.value) return
@@ -396,6 +435,17 @@ function imageProduit(p) {
 function imageErreur(e) {
   if (e.target.src !== placeholderImage) e.target.src = placeholderImage
 }
+
+watch(mode, (m) => {
+  montantPaye.value = m === 'comptant' ? total.value : 0
+  if (m === 'comptant') clientId.value = null
+
+  if (m === 'credit') {
+    moyenId.value = null
+  } else if (!moyenId.value && props.moyens.length) {
+    moyenId.value = props.moyens[0].id
+  }
+})
 </script>
 
 <template layout="AuthenticatedLayout">
@@ -579,27 +629,84 @@ function imageErreur(e) {
   </div>
 
   <!-- DIALOG PAIEMENT -->
+  <!-- DIALOG PAIEMENT -->
   <ElDialog
     v-model="dialogPaiement"
     class="dialogue-caisse"
     title="Encaissement"
-    width="min(480px, 95vw)"
+    width="min(560px, 96vw)"
     :close-on-click-modal="false"
+    destroy-on-close
   >
-    <div style="display: flex; justify-content: space-between; font-size: 20px; margin-bottom: 16px">
-      <span>Total ({{ nombreArticles }} articles)</span>
-      <strong style="color: #0f766e">{{ formatPrix(total) }}</strong>
+    <!-- Bandeau total -->
+    <div class="caisse-total">
+      <div class="caisse-total__label">
+        <ElIcon><ShoppingCart /></ElIcon>
+        <span>Total · {{ nombreArticles }} article(s)</span>
+      </div>
+      <strong class="caisse-total__montant">{{ formatPrix(total) }}</strong>
     </div>
 
-    <ElForm label-width="140px">
-      <ElFormItem label="Mode de paiement">
-        <ElRadioGroup v-model="mode">
+    <ElForm
+      label-position="top"
+      class="caisse-form"
+    >
+      <!-- Type de règlement -->
+      <ElFormItem label="Type de règlement">
+        <ElRadioGroup
+          v-model="mode"
+          class="mode-group"
+        >
           <ElRadioButton value="comptant">Comptant</ElRadioButton>
           <ElRadioButton value="partiel">Partiel</ElRadioButton>
           <ElRadioButton value="credit">Crédit</ElRadioButton>
         </ElRadioGroup>
       </ElFormItem>
 
+      <!-- Moyen de paiement dynamique — masqué en crédit pur -->
+      <ElFormItem
+        v-if="mode !== 'credit'"
+        label="Moyen de paiement"
+      >
+        <div class="moyens-grid">
+          <button
+            v-for="m in moyens"
+            :key="m.id"
+            type="button"
+            class="moyen-btn"
+            :class="{ 'moyen-btn--active': moyenId === m.id }"
+            @click="moyenId = m.id"
+          >
+            <ElIcon
+              v-if="m.icone"
+              class="moyen-btn__icon"
+            >
+              <component :is="m.icone" />
+            </ElIcon>
+            <span class="moyen-btn__label">{{ m.nom }}</span>
+          </button>
+        </div>
+        <ElText
+          v-if="!moyens.length"
+          type="warning"
+          size="small"
+        >
+          Aucun moyen de paiement actif — configurez-en un dans les paramètres.
+        </ElText>
+      </ElFormItem>
+
+      <!-- Bandeau explicatif en crédit -->
+      <ElAlert
+        v-else
+        type="info"
+        :closable="false"
+        show-icon
+        title="Vente à crédit"
+        description="Aucun encaissement immédiat. La dette sera ajoutée au solde du client."
+        style="margin-bottom: 16px"
+      />
+
+      <!-- Client (partiel / crédit) -->
       <ElFormItem
         v-if="mode !== 'comptant'"
         label="Client"
@@ -607,18 +714,29 @@ function imageErreur(e) {
         <ElSelect
           v-model="clientId"
           filterable
-          placeholder="Choisir un client"
+          placeholder="Rechercher un client…"
           style="width: 100%"
         >
           <ElOption
             v-for="c in clients"
             :key="c.id"
-            :label="`${c.nom} (${formatPrix(c.solde_actuel)} dû)`"
+            :label="c.nom"
             :value="c.id"
-          />
+          >
+            <div class="client-option">
+              <span>{{ c.nom }}</span>
+              <span
+                class="client-option__solde"
+                :class="{ 'client-option__solde--dette': nombre(c.solde_actuel) > 0 }"
+              >
+                {{ formatPrix(c.solde_actuel) }} dû
+              </span>
+            </div>
+          </ElOption>
         </ElSelect>
       </ElFormItem>
 
+      <!-- Montant -->
       <ElFormItem
         v-if="mode !== 'credit'"
         :label="mode === 'comptant' ? 'Montant reçu' : 'Montant payé'"
@@ -627,54 +745,96 @@ function imageErreur(e) {
           v-model="montantPaye"
           :min="0"
           :max="mode === 'partiel' ? total : Infinity"
+          :step="100"
+          :precision="0"
+          controls-position="right"
+          size="large"
           style="width: 100%"
         />
       </ElFormItem>
 
+      <!-- Montants rapides -->
       <ElFormItem
         v-if="mode === 'comptant'"
-        label="Rapide"
+        label="Montants rapides"
       >
-        <ElButton
-          v-for="m in montantsRapides"
-          :key="m"
-          @click="montantPaye = m"
+        <div class="rapides">
+          <ElButton
+            v-for="m in montantsRapides"
+            :key="m"
+            class="rapide-btn"
+            @click="montantPaye = m"
+          >
+            {{ formatPrix(m) }}
+          </ElButton>
+          <ElButton
+            class="rapide-btn rapide-btn--exact"
+            @click="montantPaye = total"
+          >
+            Exact
+          </ElButton>
+        </div>
+      </ElFormItem>
+
+      <!-- Récapitulatif -->
+      <div class="caisse-recap">
+        <div class="caisse-recap__row">
+          <span>Total</span>
+          <strong>{{ formatPrix(total) }}</strong>
+        </div>
+        <div
+          v-if="mode !== 'credit'"
+          class="caisse-recap__row"
         >
-          {{ formatPrix(m) }}
-        </ElButton>
-      </ElFormItem>
+          <span>Reçu</span>
+          <strong>{{ formatPrix(nombre(montantPaye)) }}</strong>
+        </div>
+        <div
+          class="caisse-recap__row caisse-recap__row--highlight"
+          :class="{
+            'caisse-recap__row--ok': mode === 'comptant' && monnaie >= 0,
+            'caisse-recap__row--warn': mode !== 'comptant' && resteAPayer > 0
+          }"
+        >
+          <span>{{ mode === 'comptant' ? 'Monnaie rendue' : 'Reste à payer' }}</span>
+          <strong>
+            {{ formatPrix(mode === 'comptant' ? monnaie : resteAPayer) }}
+          </strong>
+        </div>
+      </div>
 
-      <ElFormItem
-        v-if="mode === 'comptant'"
-        label="Monnaie rendue"
-      >
-        <strong>{{ formatPrix(monnaie) }}</strong>
-      </ElFormItem>
-      <ElFormItem
-        v-else
-        label="Reste à payer"
-      >
-        <strong>{{ formatPrix(resteAPayer) }}</strong>
-      </ElFormItem>
-
-      <ElFormItem label="Note">
+      <!-- Note -->
+      <ElFormItem label="Note (optionnel)">
         <ElInput
           v-model="note"
           type="textarea"
           :rows="2"
+          placeholder="Commentaire sur la vente…"
+          maxlength="200"
+          show-word-limit
         />
       </ElFormItem>
     </ElForm>
 
     <template #footer>
-      <ElButton @click="dialogPaiement = false">Annuler</ElButton>
-      <ElButton
-        type="primary"
-        :loading="enCours"
-        @click="validerVente"
-      >
-        Valider la vente
-      </ElButton>
+      <div class="caisse-footer">
+        <ElButton
+          size="large"
+          @click="dialogPaiement = false"
+        >
+          Annuler
+        </ElButton>
+        <ElButton
+          type="primary"
+          size="large"
+          :loading="enCours"
+          :disabled="!paiementValide"
+          @click="validerVente"
+        >
+          <ElIcon v-if="!enCours"><Wallet /></ElIcon>
+          Valider la vente
+        </ElButton>
+      </div>
     </template>
   </ElDialog>
 
@@ -983,5 +1143,141 @@ h2 {
   --el-color-primary-light-9: #e7f1f1;
   --el-color-primary-dark-2: #0c5e58;
   border-radius: 14px;
+}
+
+.dialogue-caisse .caisse-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  background: linear-gradient(135deg, #0f766e, #14b8a6);
+  border-radius: 12px;
+  color: #fff;
+}
+.dialogue-caisse .caisse-total__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  opacity: 0.95;
+}
+.dialogue-caisse .caisse-total__montant {
+  font-size: 26px;
+  letter-spacing: -0.5px;
+}
+
+.dialogue-caisse .caisse-form .el-form-item__label {
+  font-weight: 600;
+  color: #334155;
+  padding-bottom: 4px;
+}
+
+/* Moyens de paiement */
+.dialogue-caisse .moyens-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.dialogue-caisse .moyen-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 8px;
+  border: 2px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-size: 13px;
+  color: #475569;
+}
+.dialogue-caisse .moyen-btn:hover {
+  border-color: #87bbb7;
+  background: #e7f1f1;
+}
+.dialogue-caisse .moyen-btn--active {
+  border-color: #0f766e;
+  background: #ccfbf1;
+  color: #0f766e;
+  font-weight: 600;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+}
+.dialogue-caisse .moyen-btn__icon {
+  font-size: 20px;
+}
+
+/* Montants rapides */
+.dialogue-caisse .rapides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.dialogue-caisse .rapide-btn {
+  flex: 1 0 auto;
+  min-width: 80px;
+}
+.dialogue-caisse .rapide-btn--exact {
+  background: #f0fdfa;
+  border-color: #0f766e;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+/* Récapitulatif */
+.dialogue-caisse .caisse-recap {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin: 8px 0 16px;
+}
+.dialogue-caisse .caisse-recap__row {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  font-size: 14px;
+  color: #475569;
+}
+.dialogue-caisse .caisse-recap__row--highlight {
+  border-top: 1px dashed #e2e8f0;
+  margin-top: 6px;
+  padding-top: 10px;
+  font-size: 16px;
+}
+.dialogue-caisse .caisse-recap__row--ok strong {
+  color: #059669;
+}
+.dialogue-caisse .caisse-recap__row--warn strong {
+  color: #d97706;
+}
+
+/* Footer */
+.dialogue-caisse .caisse-footer {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.dialogue-caisse .caisse-footer .el-button {
+  min-width: 130px;
+}
+
+/* Option client */
+.dialogue-caisse .client-option {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+}
+.dialogue-caisse .client-option__solde {
+  color: #64748b;
+  font-size: 12px;
+}
+.dialogue-caisse .client-option__solde--dette {
+  color: #dc2626;
+  font-weight: 600;
 }
 </style>

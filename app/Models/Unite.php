@@ -13,6 +13,7 @@ class Unite extends Model
     'nom',
     'reference',
     'description',
+    'symbole',
     'actif',
   ];
 
@@ -27,5 +28,12 @@ class Unite extends Model
   public function produits()
   {
     return $this->hasMany(Produit::class);
+  }
+
+  public function getLibelleAttribute(): string
+  {
+    return $this->symbole
+      ? "{$this->nom} ({$this->symbole})"
+      : $this->nom;
   }
 }

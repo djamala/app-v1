@@ -20,6 +20,7 @@ class Vente extends Model
     'montant_paye',
     'reste_a_payer',
     'mode_paiement',
+    'moyen_paiement_id',
     'note',
     'is_synced',
     'user_id',
@@ -72,6 +73,11 @@ class Vente extends Model
   public function user()
   {
     return $this->belongsTo(User::class);
+  }
+
+  public function moyenPaiement()
+  {
+    return $this->belongsTo(MoyenPaiement::class);
   }
 
     // ---------------------------------------------------------------

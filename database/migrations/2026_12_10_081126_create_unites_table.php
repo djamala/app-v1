@@ -15,6 +15,7 @@ return new class extends Migration
             $table->id();
             $table->string('nom');
             $table->string('reference')->nullable();
+            $table->string('symbole')->nullable();
             $table->text('description')->nullable();
             $table->boolean('actif')->default(true);
             $table->timestamps();

@@ -25,7 +25,7 @@ return new class extends Migration
             $table->decimal('reste_a_payer', 12, 2)->default(0);
 
             // 'comptant', 'credit', 'partiel'
-            $table->string('mode_paiement');
+            $table->string('mode_paiement')->nullable();
 
             $table->text('note')->nullable();
 

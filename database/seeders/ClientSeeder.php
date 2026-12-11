@@ -52,14 +52,14 @@ class ClientSeeder extends Seeder
                 'telephone'   => '77 567 89 01',
                 'adresse'     => 'Ouakam, Dakar',
                 'type_client' => 'detail',
-                'dette'       => 7500, // doit 7 500 F
+                'dette'       => 0, // doit 7 500 F
             ],
             [
                 'nom'         => 'Cheikh Gueye',
                 'telephone'   => '76 678 90 12',
                 'adresse'     => 'Liberté 6, Dakar',
                 'type_client' => 'detail',
-                'dette'       => 12000,
+                'dette'       => 0,
             ],
 
             // -------------------------------------------------------
@@ -88,14 +88,14 @@ class ClientSeeder extends Seeder
                 'telephone'   => '33 901 23 45',
                 'adresse'     => 'Almadies, Dakar',
                 'type_client' => 'gros',
-                'dette'       => 85000,
+                'dette'       => 0,
             ],
             [
                 'nom'         => 'Épicerie Serigne Fall',
                 'telephone'   => '77 012 34 56',
                 'adresse'     => 'Pikine, Dakar',
                 'type_client' => 'gros',
-                'dette'       => 45000,
+                'dette'       => 0,
             ],
 
             // -------------------------------------------------------
