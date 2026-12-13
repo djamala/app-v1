@@ -40,25 +40,86 @@ class HandleInertiaRequests extends Middleware
    *
    * @return array<string, mixed>
    */
+  // public function share(Request $request): array
+  // {
+  //   return [
+  //     ...parent::share($request),
+  //     'auth' => [
+  //       'user' => $request->user(),
+  //       'permissions' => $request->user()
+  //               ? $request->user()->getAllPermissions()->pluck('name')
+  //               : [],
+  //       'roles' => $request->user()
+  //           ? $request->user()->getRoleNames()
+  //           : [],
+  //     ],
+  //     'ziggy' => fn() => [
+  //       ...(new Ziggy)->toArray(),
+  //       'location' => $request->url(),
+  //     ],
+  //     'appName' => config('app.name'),
+  //     'locale' => fn() => $request->user()?->locale
+  //       ?? $request->session()->get('locale', config('app.locale')),
+  //     'flash' => [
+  //       'toasts' => fn() => Toast::all(),
+  //     ],
+  //   ];
+  // }
+
+  // public function share(Request $request): array
+  // {
+  //   $user = $request->user();
+
+  //   return [
+  //     ...parent::share($request),
+
+  //     'auth' => [
+  //       'user'        => $user,
+  //       'permissions' => $user
+  //         ? $user->getAllPermissions()->pluck('name')->values()->all()
+  //         : [],
+  //       'roles'       => $user
+  //         ? $user->getRoleNames()->values()->all()
+  //         : [],
+  //     ],
+
+  //     'ziggy' => fn() => [
+  //       ...(new Ziggy)->toArray(),
+  //       'location' => $request->url(),
+  //     ],
+
+  //     'appName' => config('app.name'),
+
+  //     'locale' => fn() => $user?->locale
+  //       ?? $request->session()->get('locale', config('app.locale')),
+
+  //     'flash' => [
+  //       'toasts' => fn() => Toast::all(),
+  //     ],
+  //   ];
+  // }
+
   public function share(Request $request): array
   {
+    $user = $request->user();
+
     return [
       ...parent::share($request),
+
       'auth' => [
-        'user' => $request->user(),
-        'permissions' => $request->user()
-                ? $request->user()->getAllPermissions()->pluck('name')
-                : [],
-        'roles' => $request->user()
-            ? $request->user()->getRoleNames()
-            : [],
+        'user' => $user ? [
+          ...$user->toArray(),
+          'permissions' => $user->getAllPermissions()->pluck('name')->values()->all(),
+          'roles'       => $user->getRoleNames()->values()->all(),
+        ] : null,
       ],
+
       'ziggy' => fn() => [
         ...(new Ziggy)->toArray(),
         'location' => $request->url(),
       ],
       'appName' => config('app.name'),
-      'locale' => fn() => $request->user()?->locale
+      'locale'  => fn() => $user?->locale
         ?? $request->session()->get('locale', config('app.locale')),
       'flash' => [
         'toasts' => fn() => Toast::all(),

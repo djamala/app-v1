@@ -48,6 +48,7 @@ class UserController extends Controller
             'name'     => $data['name'],
             'email'    => $data['email'],
             'password' => Hash::make($data['password']),
+            'email_verified_at' => now(),
         ]);
 
         $user->syncRoles($data['roles'] ?? []);

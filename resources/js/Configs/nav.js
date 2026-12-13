@@ -354,19 +354,22 @@ export const nav = [
         key: 'clients.list',
         labelKey: 'navigation.client_list',
         icon: 'ri:group-line',
-        route: 'clients.index'
+        route: 'clients.index',
+        can: 'clients.view',
       },
       {
         key: 'clients.credits',
         labelKey: 'navigation.credits',
         icon: 'ri:hand-coin-line',
-        route: 'credits.index'
+        route: 'credits.index',
+        can: 'credits.view',
       },
       {
         key: 'clients.debts',
         labelKey: 'navigation.unpaid',
         icon: 'ri:error-warning-line',
-        route: 'credits.unpaid'
+        route: 'credits.unpaid',
+        can: 'credits.view',
       }
     ]
   },
@@ -383,13 +386,15 @@ export const nav = [
         key: 'fournisseurs.index',
         labelKey: 'navigation.supplier_list',
         icon: 'ri:building-2-line',
-        route: 'fournisseurs.index'
+        route: 'fournisseurs.index',
+        can: 'fournisseurs.view',
       },
       {
         key: 'fournisseurs.commandes',
         labelKey: 'navigation.purchases',
         icon: 'ri:file-list-3-line',
-        route: 'commandes.index'
+        route: 'commandes.index',
+        can: 'fournisseurs.commandes.view',
       }
     ]
   },
@@ -406,25 +411,29 @@ export const nav = [
         key: 'rapports.ventes',
         labelKey: 'navigation.sales_report',
         icon: 'ri:file-chart-line',
-        route: 'rapports.ventes'
+        route: 'rapports.ventes',
+        can: 'rapports.ventes.view',
       },
       {
         key: 'rapports.stock',
         labelKey: 'navigation.stock_report',
         icon: 'ri:archive-drawer-line',
-        route: 'rapports.stock'
+        route: 'rapports.stock',
+        can: 'rapports.stock.view',
       },
       {
         key: 'rapports.clients',
         labelKey: 'navigation.clients_report',
         icon: 'ri:user-star-line',
-        route: 'rapports.clients'
+        route: 'rapports.clients',
+        can: 'rapports.clients.view',
       },
       {
         key: 'rapports.financier',
         labelKey: 'navigation.financial_report',
         icon: 'ri:bank-card-line',
-        route: 'rapports.financier'
+        route: 'rapports.financier',
+        can: 'rapports.financier.view',
       }
     ]
   },
@@ -441,7 +450,8 @@ export const nav = [
         key: 'utilisateurs.users',
         labelKey: 'navigation.users',
         icon: 'ri:group-line',
-        route: 'users'
+        route: 'users',
+        can: 'utilisateurs.view',
       }
     ]
   },
@@ -458,13 +468,15 @@ export const nav = [
         key: 'securite.roles',
         labelKey: 'navigation.roles',
         icon: 'ri:shield-user-line',
-        route: 'roles'
+        route: 'roles',
+        can: 'securite.roles.view',
       },
       {
         key: 'securite.permissions',
         labelKey: 'navigation.permissions',
         icon: 'ri:lock-line',
-        route: 'permissions'
+        route: 'permissions',
+        can: 'securite.permissions.view',
       }
     ]
   },
@@ -481,19 +493,22 @@ export const nav = [
         key: 'parametres.boutique',
         labelKey: 'navigation.shop_settings',
         icon: 'ri:store-line',
-        route: 'settings.boutique'
+        route: 'settings.boutique',
+        can: 'parametres.boutique.view',
       },
       {
         key: 'parametres.paiement',
         labelKey: 'navigation.payment_methods',
         icon: 'ri:bank-card-2-line',
-        route: 'settings.paiement'
+        route: 'settings.paiement',
+        can: 'parametres.paiement.view',
       },
       {
         key: 'parametres.impression',
         labelKey: 'navigation.printing',
         icon: 'ri:printer-line',
-        route: 'settings.impression'
+        route: 'settings.impression',
+        can: 'parametres.impression.view',
       }
     ]
   },
