@@ -192,7 +192,7 @@ Route::middleware('auth')->group(function () {
   // PARAMÈTRES — BOUTIQUE
   // ================================================================
   Route::get('/settings/boutique', [SettingsController::class, 'boutique'])->name('settings.boutique');
-  Route::put('/settings/boutique', [SettingsController::class, 'updateBoutique'])->name('settings.boutique.update');
+  Route::post('/settings/boutique', [SettingsController::class, 'updateBoutique'])->name('settings.boutique.update');
   Route::delete('/settings/boutique/logo', [SettingsController::class, 'destroyLogo'])->name('settings.boutique.logo.destroy');
 
   // ================================================================

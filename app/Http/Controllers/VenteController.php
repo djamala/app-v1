@@ -173,6 +173,8 @@ class VenteController extends Controller
   public function store(Request $request, VenteService $venteService)
   {
 
+
+
     $validated = $request->validate([
       'uuid'                => 'nullable|uuid',
       'lignes'              => 'required|array|min:1',
@@ -182,7 +184,7 @@ class VenteController extends Controller
       'mode_paiement'       => 'required|in:comptant,credit,partiel',
       'moyen_paiement_id'   => ['required_unless:mode_paiement,credit', 'prohibited_if:mode_paiement,credit', 'nullable', 'exists:moyens_paiement,id'],
       'client_id'           => ['required_if:mode_paiement,credit,partiel', 'nullable', 'exists:clients,id'],
-      'montant_paye'        => ['exclude_unless:mode_paiement,partiel', 'required', 'numeric', 'gt:0'],
+      'montant_paye'        => ['exclude_unless:mode_paiement,partiel,comptant', 'required', 'numeric', 'gt:0'],
       'note'                => 'nullable|string',
     ]);
 
@@ -190,8 +192,11 @@ class VenteController extends Controller
     $montantPaye = match ($validated['mode_paiement']) {
       'credit'  => 0.0,
       'partiel' => (float) $validated['montant_paye'],
+      'comptant'=> (float) $validated['montant_paye'],
       default   => null,
     };
+
+
 
     $vente = $venteService->enregistrer(
       lignes: $validated['lignes'],

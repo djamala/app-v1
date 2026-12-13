@@ -20,6 +20,10 @@ class DatabaseSeeder extends Seeder
             CategorieSeeder::class,
             UniteSeeder::class,
             ProduitBoissonSeeder::class,
+            SettingSeeder::class,
+            PermissionSeeder::class,
+            RoleSeeder::class,
+            SuperAdminSeeder::class,
         ]);
     }
 }

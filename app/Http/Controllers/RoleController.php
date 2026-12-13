@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class RoleController extends Controller
 {
@@ -71,64 +72,235 @@ class RoleController extends Controller
     return redirect()->route('roles.index');
   }
 
+  // public function editPermissions(Role $role)
+  // {
+  //   // On récupère toutes les permissions triées
+  //   $permissions = Permission::orderBy('name')->get(['id', 'name']);
+
+  //   // On les regroupe par module (partie avant le point)
+  //   $grouped = $permissions
+  //     ->groupBy(function ($permission) {
+  //       return explode('.', $permission->name)[0];
+  //     })
+  //     ->map(function ($items, $module) {
+  //       return [
+  //         'module' => $module,
+  //         'permissions' => $items->map(fn($p) => [
+  //           'id' => $p->id,
+  //           'name' => $p->name,
+  //           'action' => explode('.', $p->name)[1] ?? $p->name,
+  //         ])->values(),
+  //       ];
+  //     })
+  //     ->values();
+
+  //   return Inertia::render('roles/EditPermissions', [
+  //     'role' => $role->only(['id', 'name']),
+  //     'groups' => $grouped,
+  //     'assigned' => $role->permissions()->pluck('id')->toArray(),
+  //   ]);
+  // }
+
   public function editPermissions(Role $role)
   {
-    // On récupère toutes les permissions triées
+    // 1. Récupérer toutes les permissions
     $permissions = Permission::orderBy('name')->get(['id', 'name']);
 
-    // On les regroupe par module (partie avant le point)
+    // 2. Grouper par module → feature → permissions
     $grouped = $permissions
       ->groupBy(function ($permission) {
-        return explode('.', $permission->name)[0];
+        return explode('.', $permission->name)[0]; // module
       })
       ->map(function ($items, $module) {
+        // Sous-grouper par feature (2e partie)
+        $features = $items
+          ->groupBy(function ($permission) {
+            return explode('.', $permission->name)[1] ?? '_default';
+          })
+          ->map(function ($featureItems, $feature) use ($module) {
+            return [
+              'feature' => $feature,
+              'feature_label' => $this->getFeatureLabel($module, $feature),
+              'permissions' => $featureItems->map(function ($p) use ($module, $feature) {
+                $action = explode('.', $p->name)[2] ?? 'view';
+                return [
+                  'id' => $p->id,
+                  'name' => $p->name,
+                  'action' => $action,
+                  'action_label' => $this->getActionLabel($action),
+                ];
+              })->values(),
+            ];
+          })->values();
+
         return [
           'module' => $module,
-          'permissions' => $items->map(fn($p) => [
-            'id' => $p->id,
-            'name' => $p->name,
-            'action' => explode('.', $p->name)[1] ?? $p->name,
-          ])->values(),
+          'module_label' => $this->getModuleLabel($module),
+          'features' => $features,
         ];
       })
       ->values();
 
+    // 3. Récupérer les permissions assignées
+    $assigned = $role->permissions()->pluck('id')->toArray();
+
     return Inertia::render('roles/EditPermissions', [
       'role' => $role->only(['id', 'name']),
       'groups' => $grouped,
-      'assigned' => $role->permissions()->pluck('id')->toArray(),
+      'assigned' => $assigned,
     ]);
   }
+
+  /**
+   * Traduit un module en label lisible.
+   */
+  private function getModuleLabel(string $module): string
+  {
+    return match ($module) {
+      'caisse' => 'Caisse / Ventes',
+      'gestion' => 'Gestion (produits, stock, catégories)',
+      'clients' => 'Clients & Crédits',
+      'fournisseurs' => 'Fournisseurs',
+      'rapports' => 'Rapports & Statistiques',
+      'utilisateurs' => 'Utilisateurs',
+      'securite' => 'Sécurité',
+      'parametres' => 'Paramètres',
+      default => ucfirst($module),
+    };
+  }
+
+  /**
+   * Traduit une feature en label lisible.
+   */
+  private function getFeatureLabel(string $module, string $feature): string
+  {
+    $labels = [
+      // Caisse
+      'caisse.interface' => 'Interface POS',
+      'caisse.ventes' => 'Ventes',
+      'caisse.remboursements' => 'Remboursements',
+
+      // Gestion
+      'gestion.produits' => 'Produits',
+      'gestion.stock' => 'Stock',
+      'gestion.mouvements' => 'Mouvements de stock',
+      'gestion.inventaire' => 'Inventaire',
+      'gestion.categories' => 'Catégories',
+      'gestion.unites' => 'Unités',
+
+      // Clients
+      'clients.list' => 'Liste des clients',
+      'clients.credits' => 'Crédits',
+      'clients.debts' => 'Impayés / Dettes',
+
+      // Fournisseurs
+      'fournisseurs.index' => 'Liste des fournisseurs',
+      'fournisseurs.commandes' => 'Commandes',
+
+      // Rapports
+      'rapports.ventes' => 'Rapport des ventes',
+      'rapports.stock' => 'Rapport stock',
+      'rapports.clients' => 'Rapport clients',
+      'rapports.financier' => 'Rapport financier',
+
+      // Utilisateurs
+      'utilisateurs.users' => 'Utilisateurs',
+
+      // Sécurité
+      'securite.roles' => 'Rôles',
+      'securite.permissions' => 'Permissions',
+
+      // Paramètres
+      'parametres.boutique' => 'Boutique',
+      'parametres.paiement' => 'Moyens de paiement',
+      'parametres.impression' => 'Impression',
+
+      // Fallback
+      '_default' => 'Général',
+    ];
+
+    return $labels["{$module}.{$feature}"] ?? ucfirst(str_replace('_', ' ', $feature));
+  }
+
+  /**
+   * Traduit une action en label lisible.
+   */
+  private function getActionLabel(string $action): string
+  {
+    return match ($action) {
+      'view' => 'Voir',
+      'create' => 'Créer',
+      'update' => 'Modifier',
+      'delete' => 'Supprimer',
+      'export' => 'Exporter',
+      'import' => 'Importer',
+      'print' => 'Imprimer',
+      'validate' => 'Valider',
+      'assign' => 'Assigner',
+      'adjust' => 'Ajuster',
+      'pay' => 'Payer',
+      'relance' => 'Relancer',
+      'receive' => 'Réceptionner',
+      'reset_password' => 'Réinitialiser mot de passe',
+      'toggle_status' => 'Activer/Désactiver',
+      default => ucfirst(str_replace('_', ' ', $action)),
+    };
+  }
+
+  // public function updatePermissions(Request $request, Role $role)
+  // {
+  //   $validated = $request->validate([
+  //     'permissions'   => ['nullable', 'array'],
+  //     'permissions.*' => ['integer', 'exists:permissions,id'],
+  //   ]);
+
+  //   $role->permissions()->sync($validated['permissions'] ?? []);
+
+  //   // Recharge les données pour la même page
+  //   $permissions = Permission::orderBy('name')->get(['id', 'name']);
+
+  //   $grouped = $permissions
+  //     ->groupBy(fn($p) => explode('.', $p->name)[0])
+  //     ->map(fn($items, $module) => [
+  //       'module'      => $module,
+  //       'permissions' => $items->map(fn($p) => [
+  //         'id'     => $p->id,
+  //         'name'   => $p->name,
+  //         'action' => explode('.', $p->name)[1] ?? $p->name,
+  //       ])->values(),
+  //     ])
+  //     ->values();
+
+  //   return Inertia::render('roles/EditPermissions', [
+  //     'role'        => $role->only(['id', 'name']),
+  //     'groups'      => $grouped,
+  //     'assigned'    => $role->permissions()->pluck('id')->toArray(),
+  //     'flash'       => ['success' => 'Permissions mises à jour avec succès.'],
+  //   ]);
+  // }
 
   public function updatePermissions(Request $request, Role $role)
   {
     $validated = $request->validate([
-      'permissions'   => ['nullable', 'array'],
+      'permissions' => ['array'],
       'permissions.*' => ['integer', 'exists:permissions,id'],
     ]);
 
-    $role->permissions()->sync($validated['permissions'] ?? []);
+    // Empêcher la modification du super-admin
+    if ($role->name === 'super-admin') {
+      return back()->withErrors([
+        'error' => 'Le rôle super-admin ne peut pas être modifié.',
+      ]);
+    }
 
-    // Recharge les données pour la même page
-    $permissions = Permission::orderBy('name')->get(['id', 'name']);
+    // Synchroniser les permissions
+    $role->syncPermissions($validated['permissions'] ?? []);
 
-    $grouped = $permissions
-      ->groupBy(fn($p) => explode('.', $p->name)[0])
-      ->map(fn($items, $module) => [
-        'module'      => $module,
-        'permissions' => $items->map(fn($p) => [
-          'id'     => $p->id,
-          'name'   => $p->name,
-          'action' => explode('.', $p->name)[1] ?? $p->name,
-        ])->values(),
-      ])
-      ->values();
+    // Nettoyer le cache
+    app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
-    return Inertia::render('roles/EditPermissions', [
-      'role'        => $role->only(['id', 'name']),
-      'groups'      => $grouped,
-      'assigned'    => $role->permissions()->pluck('id')->toArray(),
-      'flash'       => ['success' => 'Permissions mises à jour avec succès.'],
-    ]);
+    return redirect()
+      ->route('roles.index')
+      ->with('success', "Permissions du rôle « {$role->name} » mises à jour.");
   }
 }

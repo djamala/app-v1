@@ -231,6 +231,9 @@ function validerVente() {
     return ElMessage.warning('Un paiement partiel doit être entre 0 et le total.')
   }
 
+  console.log(montantEncaisse.value);
+
+
   const payload = {
     uuid: genererUuid(),
     client_id: clientId.value,
@@ -280,14 +283,6 @@ function validerVente() {
     onFinish: () => (enCours.value = false)
   })
 }
-
-// const paiementValide = computed(() => {
-//   if (!moyenId.value) return false
-//   if (mode.value === 'comptant') return nombre(montantPaye.value) >= total.value
-//   if (mode.value === 'partiel') return !!clientId.value && montantEncaisse.value > 0 && montantEncaisse.value < total.value
-//   if (mode.value === 'credit') return !!clientId.value
-//   return false
-// })
 
 const paiementValide = computed(() => {
   if (mode.value === 'comptant') {

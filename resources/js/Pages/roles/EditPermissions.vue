@@ -4,9 +4,10 @@ import { ElMessage } from 'element-plus'
 import { computed, ref } from 'vue'
 
 const props = defineProps({
-  role: Object, // { id, name }
-  groups: Array, // [{ module, permissions: [{ id, name, action }] }]
-  assigned: Array // [1, 2, 3]
+  role: Object,
+  // [{ module, module_label, features: [{ feature, feature_label, permissions: [{ id, name, action, action_label }] }] }]
+  groups: Array,
+  assigned: Array
 })
 
 const form = useForm({
@@ -14,21 +15,48 @@ const form = useForm({
 })
 
 const search = ref('')
+const collapsedModules = ref(new Set())
 
-/* ---------- Filtrage par recherche ---------- */
+/* ---------- Filtrage par recherche (module + feature + permission) ---------- */
 const filteredGroups = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return props.groups
+
   return props.groups
-    .map((group) => ({
-      ...group,
-      permissions: group.permissions.filter((p) => p.name.toLowerCase().includes(q))
-    }))
-    .filter((group) => group.permissions.length > 0)
+    .map((group) => {
+      // Filtrer les features
+      const features = group.features
+        .map((feature) => {
+          // Cas 1 : match sur le nom de la feature ou du module → on garde toutes ses permissions
+          const matchModule = group.module.toLowerCase().includes(q)
+          const matchFeature = feature.feature.toLowerCase().includes(q) ||
+                               (feature.feature_label || '').toLowerCase().includes(q)
+
+          if (matchModule || matchFeature) {
+            return { ...feature }
+          }
+
+          // Cas 2 : filtrer les permissions
+          const permissions = feature.permissions.filter((p) =>
+            p.name.toLowerCase().includes(q) ||
+            (p.action_label || '').toLowerCase().includes(q)
+          )
+
+          return permissions.length ? { ...feature, permissions } : null
+        })
+        .filter(Boolean)
+
+      return features.length ? { ...group, features } : null
+    })
+    .filter(Boolean)
 })
 
-/* ---------- État "tout sélectionner" global ---------- */
-const allIds = computed(() => filteredGroups.value.flatMap((g) => g.permissions.map((p) => p.id)))
+/* ---------- Toutes les permissions visibles (filtrées) ---------- */
+const allIds = computed(() =>
+  filteredGroups.value.flatMap((g) =>
+    g.features.flatMap((f) => f.permissions.map((p) => p.id))
+  )
+)
 
 const isAllChecked = computed({
   get: () => {
@@ -51,8 +79,8 @@ const isIndeterminate = computed(() => {
 })
 
 /* ---------- État par module ---------- */
-const groupState = (group) => {
-  const ids = group.permissions.map((p) => p.id)
+const moduleState = (group) => {
+  const ids = group.features.flatMap((f) => f.permissions.map((p) => p.id))
   const selected = ids.filter((id) => form.permissions.includes(id)).length
   return {
     all: selected === ids.length && ids.length > 0,
@@ -62,8 +90,29 @@ const groupState = (group) => {
   }
 }
 
-const toggleGroup = (group, value) => {
-  const ids = group.permissions.map((p) => p.id)
+const toggleModule = (group, value) => {
+  const ids = group.features.flatMap((f) => f.permissions.map((p) => p.id))
+  if (value) {
+    form.permissions = [...new Set([...form.permissions, ...ids])]
+  } else {
+    form.permissions = form.permissions.filter((id) => !ids.includes(id))
+  }
+}
+
+/* ---------- État par feature ---------- */
+const featureState = (feature) => {
+  const ids = feature.permissions.map((p) => p.id)
+  const selected = ids.filter((id) => form.permissions.includes(id)).length
+  return {
+    all: selected === ids.length && ids.length > 0,
+    some: selected > 0 && selected < ids.length,
+    count: selected,
+    total: ids.length
+  }
+}
+
+const toggleFeature = (feature, value) => {
+  const ids = feature.permissions.map((p) => p.id)
   if (value) {
     form.permissions = [...new Set([...form.permissions, ...ids])]
   } else {
@@ -80,9 +129,24 @@ const togglePermission = (id, checked) => {
   }
 }
 
-/* ---------- Total sélectionné ---------- */
+/* ---------- Replier / déplier un module ---------- */
+const toggleCollapse = (moduleKey) => {
+  const set = new Set(collapsedModules.value)
+  if (set.has(moduleKey)) set.delete(moduleKey)
+  else set.add(moduleKey)
+  collapsedModules.value = set
+}
+
+const isCollapsed = (moduleKey) => collapsedModules.value.has(moduleKey)
+
+/* ---------- Totaux ---------- */
 const totalSelected = computed(() => form.permissions.length)
-const totalAvailable = computed(() => props.groups.reduce((acc, g) => acc + g.permissions.length, 0))
+const totalAvailable = computed(() =>
+  props.groups.reduce(
+    (acc, g) => acc + g.features.reduce((a, f) => a + f.permissions.length, 0),
+    0
+  )
+)
 
 /* ---------- Actions ---------- */
 const submit = () => {
@@ -95,17 +159,26 @@ const submit = () => {
 
 const cancel = () => router.visit(route('roles.index'))
 
-/* ---------- Badge par action ---------- */
+/* ---------- Couleur du badge par action ---------- */
 const actionColor = (action) => {
   switch (action) {
-    case 'list':
+    case 'view':
       return 'info'
     case 'create':
       return 'success'
+    case 'update':
     case 'edit':
       return 'warning'
     case 'delete':
       return 'danger'
+    case 'validate':
+    case 'assign':
+      return 'primary'
+    case 'export':
+    case 'print':
+      return 'info'
+    case 'import':
+      return 'success'
     default:
       return ''
   }
@@ -115,28 +188,20 @@ const actionColor = (action) => {
 <template layout="AuthenticatedLayout">
   <Head :title="`Permissions du rôle ${role.name}`" />
 
-  <ElCard
-    shadow="never"
-    class="data-table-card"
-  >
+  <ElCard shadow="never" class="data-table-card">
     <!-- En-tête -->
     <template #header>
       <div class="card-header">
         <div class="card-header__title">
           <h2>Permissions du rôle « {{ role.name }} »</h2>
-          <span class="card-header__count"> {{ totalSelected }} / {{ totalAvailable }} sélectionnée(s) </span>
+          <span class="card-header__count">
+            {{ totalSelected }} / {{ totalAvailable }} sélectionnée(s)
+          </span>
         </div>
         <div class="card-header__actions">
           <ElButton @click="cancel">Annuler</ElButton>
-          <ElButton
-            type="primary"
-            :loading="form.processing"
-            @click="submit"
-          >
-            <AppIcon
-              icon="ri:save-line"
-              style="margin-right: 4px"
-            />
+          <ElButton type="primary" :loading="form.processing" @click="submit">
+            <AppIcon icon="ri:save-line" style="margin-right: 4px" />
             Enregistrer
           </ElButton>
         </div>
@@ -147,7 +212,7 @@ const actionColor = (action) => {
     <div class="toolbar">
       <ElInput
         v-model="search"
-        placeholder="Rechercher une permission (ex: users.edit)..."
+        placeholder="Rechercher (ex: ventes.create, produits...)"
         class="toolbar__search"
         clearable
       >
@@ -159,17 +224,10 @@ const actionColor = (action) => {
 
     <!-- Barre "Tout sélectionner" -->
     <div class="select-all-bar">
-      <ElCheckbox
-        v-model="isAllChecked"
-        :indeterminate="isIndeterminate"
-      >
+      <ElCheckbox v-model="isAllChecked" :indeterminate="isIndeterminate">
         Tout sélectionner ({{ filteredGroups.length }} module(s))
       </ElCheckbox>
-      <ElButton
-        link
-        type="primary"
-        @click="form.permissions = []"
-      >
+      <ElButton link type="primary" @click="form.permissions = []">
         Tout désélectionner
       </ElButton>
     </div>
@@ -181,78 +239,98 @@ const actionColor = (action) => {
       :image-size="80"
     />
 
-    <!-- Groupes par module -->
-    <div
-      v-else
-      class="modules-list"
-    >
-      <div
-        v-for="group in filteredGroups"
-        :key="group.module"
-        class="module-card"
-      >
+    <!-- Liste des modules -->
+    <div v-else class="modules-list">
+      <div v-for="group in filteredGroups" :key="group.module" class="module-card">
         <!-- En-tête du module -->
         <div class="module-card__header">
-          <ElCheckbox
-            :model-value="groupState(group).all"
-            :indeterminate="groupState(group).some"
-            @change="(val) => toggleGroup(group, val)"
-          >
-            <span class="module-card__title">{{ group.module }}</span>
-          </ElCheckbox>
-          <span class="module-card__count"> {{ groupState(group).count }} / {{ groupState(group).total }} </span>
+          <div class="module-card__header-left">
+            <ElButton link class="collapse-btn" @click="toggleCollapse(group.module)">
+              <AppIcon
+                :icon="isCollapsed(group.module) ? 'ri:arrow-right-s-line' : 'ri:arrow-down-s-line'"
+              />
+            </ElButton>
+            <ElCheckbox
+              :model-value="moduleState(group).all"
+              :indeterminate="moduleState(group).some"
+              @change="(val) => toggleModule(group, val)"
+            >
+              <span class="module-card__title">
+                {{ group.module_label || group.module }}
+              </span>
+            </ElCheckbox>
+          </div>
+          <span class="module-card__count">
+            {{ moduleState(group).count }} / {{ moduleState(group).total }}
+          </span>
         </div>
 
-        <!-- Actions du module -->
-        <div class="module-card__actions">
-          <label
-            v-for="perm in group.permissions"
-            :key="perm.id"
-            class="permission-item"
-            :class="{ 'is-checked': form.permissions.includes(perm.id) }"
+        <!-- Features du module -->
+        <div v-show="!isCollapsed(group.module)" class="features-list">
+          <div
+            v-for="feature in group.features"
+            :key="feature.feature"
+            class="feature-block"
           >
-            <ElCheckbox
-              :model-value="form.permissions.includes(perm.id)"
-              @change="(val) => togglePermission(perm.id, val)"
-            />
-            <ElTag
-              :type="actionColor(perm.action)"
-              effect="light"
-              size="small"
-              round
-            >
-              {{ perm.action }}
-            </ElTag>
-          </label>
+            <!-- En-tête feature -->
+            <div class="feature-block__header">
+              <ElCheckbox
+                :model-value="featureState(feature).all"
+                :indeterminate="featureState(feature).some"
+                @change="(val) => toggleFeature(feature, val)"
+              >
+                <span class="feature-block__title">
+                  {{ feature.feature_label || feature.feature }}
+                </span>
+              </ElCheckbox>
+              <span class="feature-block__count">
+                {{ featureState(feature).count }} / {{ featureState(feature).total }}
+              </span>
+            </div>
+
+            <!-- Actions de la feature -->
+            <div class="feature-block__actions">
+              <label
+                v-for="perm in feature.permissions"
+                :key="perm.id"
+                class="permission-item"
+                :class="{ 'is-checked': form.permissions.includes(perm.id) }"
+              >
+                <ElCheckbox
+                  :model-value="form.permissions.includes(perm.id)"
+                  @change="(val) => togglePermission(perm.id, val)"
+                />
+                <ElTag
+                  :type="actionColor(perm.action)"
+                  effect="light"
+                  size="small"
+                  round
+                >
+                  {{ perm.action_label || perm.action }}
+                </ElTag>
+              </label>
+            </div>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- Erreurs -->
-    <div
-      v-if="form.errors.permissions"
-      class="form-error"
-    >
+    <div v-if="form.errors.permissions" class="form-error">
       {{ form.errors.permissions }}
     </div>
 
     <!-- Pied de page -->
     <div class="footer-actions">
       <ElButton @click="cancel">Annuler</ElButton>
-      <ElButton
-        type="primary"
-        :loading="form.processing"
-        @click="submit"
-      >
-        <AppIcon
-          icon="ri:save-line"
-          style="margin-right: 4px"
-        />
+      <ElButton type="primary" :loading="form.processing" @click="submit">
+        <AppIcon icon="ri:save-line" style="margin-right: 4px" />
         Enregistrer les permissions
       </ElButton>
     </div>
   </ElCard>
 </template>
+
 
 <style scoped>
 /* ---------- Carte ---------- */
@@ -331,8 +409,8 @@ const actionColor = (action) => {
 .data-table-card .module-card {
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 10px;
-  padding: 12px 14px;
   background: var(--el-bg-color);
+  overflow: hidden;
 }
 
 .data-table-card .module-card__header {
@@ -340,30 +418,71 @@ const actionColor = (action) => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
-  border-bottom: 1px dashed var(--el-border-color-lighter);
+  padding: 10px 14px;
+  background: var(--el-fill-color-light);
   flex-wrap: wrap;
+}
+
+.data-table-card .module-card__header-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.data-table-card .collapse-btn {
+  padding: 0;
+  height: auto;
 }
 
 .data-table-card .module-card__title {
   font-weight: 600;
   font-size: 15px;
   color: var(--el-text-color-primary);
-  text-transform: capitalize;
 }
 
 .data-table-card .module-card__count {
   font-size: 12px;
   color: var(--el-text-color-secondary);
   padding: 2px 8px;
-  background: var(--el-fill-color);
+  background: var(--el-bg-color);
   border-radius: 999px;
 }
 
-.data-table-card .module-card__actions {
+/* ---------- Features ---------- */
+.data-table-card .features-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+}
+
+.data-table-card .feature-block {
+  border-left: 3px solid var(--el-color-primary-light-7);
+  padding-left: 12px;
+}
+
+.data-table-card .feature-block__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.data-table-card .feature-block__title {
+  font-weight: 500;
+  font-size: 14px;
+  color: var(--el-text-color-regular);
+}
+
+.data-table-card .feature-block__count {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+}
+
+.data-table-card .feature-block__actions {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 8px;
 }
 
@@ -372,7 +491,7 @@ const actionColor = (action) => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
   cursor: pointer;
@@ -441,7 +560,7 @@ const actionColor = (action) => {
     width: 100%;
   }
 
-  .data-table-card .module-card__actions {
+  .data-table-card .feature-block__actions {
     grid-template-columns: 1fr 1fr;
   }
 
