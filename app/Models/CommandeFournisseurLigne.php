@@ -18,6 +18,10 @@ class CommandeFournisseurLigne extends Model
         'quantite_recue',
         'prix_unitaire',
         'sous_total',
+        'sous_total_reel',
+        'prix_unitaire_reel',
+        'ecart_prix',
+        'note_ecart',
     ];
 
     protected $casts = [

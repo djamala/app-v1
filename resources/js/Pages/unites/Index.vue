@@ -357,9 +357,11 @@ const handleAction = (command, unite) => {
               trigger="click"
               @command="(command) => handleAction(command, row)"
             >
-              <ElButton size="small">
-                Actions
-                <AppIcon icon="ri:arrow-down-s-line" />
+              <ElButton
+                size="small"
+                text
+              >
+                <AppIcon icon="ri:more-2-line" />
               </ElButton>
 
               <template #dropdown>

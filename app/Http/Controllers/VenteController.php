@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\VenteException;
+use App\Http\Requests\RemboursementRequest;
+use App\Models\MoyenPaiement;
 use App\Models\Vente;
 use App\Services\CreditService;
 use App\Services\VenteService;
@@ -155,8 +157,19 @@ class VenteController extends Controller
         'motif_annulation' => $v->motif_annulation,
       ]);
 
+    $moyens = MoyenPaiement::orderBy('ordre')
+      ->where('actif', true)
+      ->get()
+      ->map(fn($m) => [
+        'id'    => $m->id,
+        'nom'   => $m->nom,
+        'icone' => $m->icone,
+        'code'  => $m->code
+      ]);
+
     return Inertia::render('ventes/Index', [
       'ventes'  => $ventes,
+      'moyens' => $moyens,
       'filters' => [
         'search'     => $request->search,
         'type_vente' => $request->type_vente,
@@ -192,7 +205,7 @@ class VenteController extends Controller
     $montantPaye = match ($validated['mode_paiement']) {
       'credit'  => 0.0,
       'partiel' => (float) $validated['montant_paye'],
-      'comptant'=> (float) $validated['montant_paye'],
+      'comptant' => (float) $validated['montant_paye'],
       default   => null,
     };
 
@@ -258,49 +271,50 @@ class VenteController extends Controller
 
   // app/Http/Controllers/VenteController.php
 
-  public function rembourser(Request $request, Vente $vente, CreditService $creditService)
+  public function rembourser(RemboursementRequest $request, Vente $vente, CreditService $creditService)
   {
-    $request->validate([
-      'montant' => 'required|numeric|min:1|max:' . $vente->reste_a_payer,
-      'note'    => 'nullable|string|max:500',
-      'mode_paiement' => 'required|in:espece,mobile_money,carte,virement',
-    ]);
+    $validated = $request->validated();
+    $montant   = (float) $validated['montant'];
 
-
-
-    if ($vente->annulee_at) {
-      return back()->withErrors(['montant' => 'Impossible de rembourser une vente annulée.']);
-    }
-
-    if ($vente->reste_a_payer <= 0) {
-      return back()->withErrors(['montant' => 'Cette vente est déjà soldée.']);
-    }
-
-    if (! $vente->client_id) {
-      return back()->withErrors(['montant' => 'Aucun client associé à cette vente.']);
-    }
-
-    DB::transaction(function () use ($vente, $request, $creditService) {
-      $montant = (float) $request->input('montant');
-
-      // 1. Réduire la dette client (transaction de crédit négative)
+    DB::transaction(function () use ($vente, $validated, $montant, $creditService) {
       $creditService->enregistrerRemboursement(
-        $vente->client_id,
-        $montant,
-        $request->input('note') ?? "Remboursement vente {$vente->numero_recu}",
-        $request->input('mode_paiement')
+        clientId: (int) $vente->client_id,
+        moyenPaiementId: (int) $validated['moyen_paiement_id'],
+        montant: $montant,
+        vente: $vente,
+        note: $validated['note']
+          ?? "Remboursement vente {$vente->numero_recu}",
       );
-
-      // 2. Mettre à jour la vente
-      $vente->update([
-        'montant_paye'  => $vente->montant_paye + $montant,
-        'reste_a_payer' => max(0, $vente->reste_a_payer - $montant),
-      ]);
     });
 
-    return redirect()
-      ->route('ventes.index')
-      ->with('success', "Remboursement de {$request->montant} F enregistré.");
+    // return redirect()
+    //   ->route('ventes.index')
+    //   ->with('success', "Remboursement de {$montant} FCFA enregistré.");
+    return $this->redirectAfterRemplacement($request, $vente, $montant);
+  }
+
+  /**
+   * Redirige vers la page d'où vient l'utilisateur.
+   * Fallback : la fiche de la vente (contexte le plus pertinent).
+   */
+  protected function redirectAfterRemplacement(Request $request, Vente $vente, float $montant)
+  {
+    $success = "Remboursement de {$montant} FCFA enregistré.";
+
+    // 1. Si le front a envoyé une URL de retour explicite, on l'utilise
+    if ($request->filled('redirect_to')) {
+      $target = $request->input('redirect_to');
+
+      // sécurité : uniquement des URLs internes
+      if (str_starts_with($target, '/') && ! str_starts_with($target, '//')) {
+        return redirect($target)->with('success', $success);
+      }
+    }
+
+    // 2. Sinon, on revient à la page précédente (Referer) avec fallback
+    return back(
+      fallback: route('ventes.show', $vente)
+    )->with('success', $success);
   }
 
   public function show(Vente $vente)

@@ -133,6 +133,8 @@ export default {
     suppliers: 'Fournisseurs',
     supplier_list: 'Liste des fournisseurs',
     purchases: 'Bons de commande',
+    receptions: 'Réceptions',
+    invoices: 'Factures fournisseurs',
 
     // ==============================================================
     // RAPPORTS

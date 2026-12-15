@@ -7,7 +7,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   ventes: { type: Object, required: true },
-  filters: { type: Object, default: () => ({}) }
+  filters: { type: Object, default: () => ({}) },
+  moyens: { type: Array, default: () => [] }
 })
 
 /* ==============================================================
@@ -553,9 +554,11 @@ const handleAction = (command, vente) => {
               trigger="click"
               @command="(command) => handleAction(command, row)"
             >
-              <ElButton size="small">
-                Actions
-                <AppIcon icon="ri:arrow-down-s-line" />
+              <ElButton
+                size="small"
+                text
+              >
+                <AppIcon icon="ri:more-2-line" />
               </ElButton>
 
               <template #dropdown>
@@ -743,6 +746,8 @@ const handleAction = (command, vente) => {
     v-model="dialogRemboursement"
     :vente="venteARembourser"
     :client-nom="venteARembourser?.client?.nom"
+    :moyens="moyens"
+    :redirect-to="route('ventes.index', $page.props.filters)"
     @success="onRemboursementSuccess"
   />
 </template>

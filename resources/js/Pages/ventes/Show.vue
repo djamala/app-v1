@@ -18,17 +18,9 @@ const formatPrice = (v) =>
     maximumFractionDigits: 0
   }).format(Number(v || 0))
 
-const formatDate = (d) =>
-  d
-    ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(d))
-    : '-'
+const formatDate = (d) => (d ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(d)) : '-')
 
-const formatDateTime = (d) =>
-  d
-    ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(
-        new Date(d)
-      )
-    : '-'
+const formatDateTime = (d) => (d ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(d)) : '-')
 
 /* ==============================================================
    STATUT
@@ -82,6 +74,13 @@ const imprimer = () => window.print()
 const annuler = () => {
   router.visit(route('ventes.annuler', props.vente.id))
 }
+
+const imprimerRecu = (vente) => {
+  if (!route().has('ventes.recu')) {
+    return ElMessage.warning('Impression non configurée.')
+  }
+  window.open(route('ventes.recu', props.vente), '_blank')
+}
 </script>
 
 <template layout="AuthenticatedLayout">
@@ -133,7 +132,7 @@ const annuler = () => {
             />
             Retour
           </ElButton>
-          <ElButton @click="imprimer">
+          <ElButton @click="imprimerRecu">
             <AppIcon
               icon="ri:printer-line"
               style="margin-right: 4px"

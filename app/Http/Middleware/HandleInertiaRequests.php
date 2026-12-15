@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Facades\Toast;
+use App\Models\MoyenPaiement;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 use Tighten\Ziggy\Ziggy;
@@ -124,6 +125,18 @@ class HandleInertiaRequests extends Middleware
       'flash' => [
         'toasts' => fn() => Toast::all(),
       ],
+       'moyensPaiement' => fn () => MoyenPaiement::query()
+                ->where('actif', true)
+                ->orderBy('ordre')
+                ->get(['id', 'nom', 'icone', 'code'])
+                ->map(fn ($m) => [
+                    'id'    => $m->id,
+                    'nom'   => $m->nom,
+                    'icone' => $m->icone,
+                    'code'  => $m->code,
+                ])
+                ->values()
+                ->all(),
     ];
   }
 }

@@ -149,7 +149,7 @@ const voirClient = (client) => {
   if (!route().has('clients.show')) {
     return ElMessage.warning('Page de détails non disponible.')
   }
-  router.visit(route('clients.show', client.id))
+  router.visit(route('clients.show', client))
 }
 
 const dialogOpen = ref(false)
@@ -413,9 +413,11 @@ const handleAction = (command, client) => {
               trigger="click"
               @command="(command) => handleAction(command, row)"
             >
-              <ElButton size="small">
-                Actions
-                <AppIcon icon="ri:arrow-down-s-line" />
+              <ElButton
+                size="small"
+                text
+              >
+                <AppIcon icon="ri:more-2-line" />
               </ElButton>
 
               <template #dropdown>

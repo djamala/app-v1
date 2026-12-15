@@ -1,7 +1,7 @@
 <script setup>
 import { router } from '@inertiajs/vue3'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, reactive, ref } from 'vue'
+import { computed, ref } from 'vue'
 
 const props = defineProps({
   commande: { type: Object, required: true }
@@ -35,7 +35,29 @@ const statutOptions = [
 
 const statutTagType = (statut) => statutOptions.find((s) => s.value === statut)?.type || 'info'
 
-const statutLabel = computed(() => props.commande.libelle_statut || statutOptions.find((s) => s.value === props.commande.statut)?.label || props.commande.statut)
+/* ==============================================================
+   MONTANTS (calculés depuis les factures)
+   ============================================================== */
+const factures = computed(() => props.commande.factures || [])
+
+console.log(factures.value)
+
+const totalFacture = computed(() => factures.value.reduce((sum, f) => sum + Number(f.montant_ttc || 0), 0))
+
+const totalPaye = computed(() => factures.value.reduce((sum, f) => sum + Number(f.montant_paye || 0), 0))
+
+const resteAPayer = computed(() => factures.value.reduce((sum, f) => sum + Number(f.reste_a_payer || 0), 0))
+
+const resteAFacturer = computed(() => Math.max(0, Number(props.commande.total || 0) - totalFacture.value))
+
+const aSoldeDu = computed(() => resteAPayer.value > 0)
+
+const statutPaiement = computed(() => {
+  if (!factures.value.length) return { type: 'info', label: 'Non facturée' }
+  if (aSoldeDu.value) return { type: 'danger', label: 'Solde dû' }
+  if (resteAFacturer.value > 0) return { type: 'warning', label: 'Partiellement facturée' }
+  return { type: 'success', label: 'Soldée' }
+})
 
 /* ==============================================================
    ÉTAT DÉRIVÉ
@@ -44,7 +66,7 @@ const peutValider = computed(() => props.commande.statut === 'brouillon')
 
 const peutReceptionner = computed(() => ['commandee', 'recue_partielle'].includes(props.commande.statut))
 
-const aSoldeDu = computed(() => Number(props.commande.reste_a_payer) > 0)
+const peutCloturer = computed(() => ['recue', 'recue_partielle'].includes(props.commande.statut))
 
 /* ==============================================================
    ACTIONS GÉNÉRALES
@@ -76,84 +98,57 @@ const validerCommande = async () => {
       onStart: () => (processing.value = true),
       onSuccess: () => ElMessage.success('Commande validée.'),
       onError: (errors) => {
-        ElMessage.error(Object.values(errors || {})[0] || 'Erreur lors de la validation.')
+        ElMessage.error(Object.values(errors || {}).flat()[0] || 'Erreur lors de la validation.')
       },
       onFinish: () => (processing.value = false)
     }
   )
 }
 
+const ouvrirReception = () => router.visit(route('commandes.reception', props.commande.id))
+
 /* ==============================================================
-   RÉCEPTION
+   ACTION CLÔTURER
    ============================================================== */
-const dialogReception = ref(false)
-const savingReception = ref(false)
+const cloturing = ref(false)
 
-const receptionForm = reactive({
-  date_reception: new Date().toISOString().slice(0, 10),
-  receptions: []
-})
+const cloturerCommande = async () => {
+  const estPartielle = props.commande.statut === 'recue_partielle'
 
-const ouvrirReception = () => {
-  // On pré-remplit avec les lignes non encore totalement reçues,
-  // quantité par défaut = quantite_restante
-  receptionForm.date_reception = new Date().toISOString().slice(0, 10)
-  receptionForm.receptions = props.commande.lignes
-    .filter((l) => Number(l.quantite_restante) > 0)
-    .map((l) => ({
-      ligne_id: l.id,
-      produit_nom: l.produit?.nom,
-      quantite_commandee: Number(l.quantite_commandee),
-      quantite_recue: Number(l.quantite_recue),
-      quantite_restante: Number(l.quantite_restante),
-      quantite: Number(l.quantite_restante) // pré-remplissage
-    }))
+  const titre = estPartielle ? 'Clôturer avec un solde non livré ?' : 'Clôturer la commande ?'
 
-  if (!receptionForm.receptions.length) {
-    return ElMessage.info('Toutes les lignes sont déjà réceptionnées.')
+  const message = estPartielle
+    ? `<p>Cette commande a été <strong>partiellement réceptionnée</strong>.</p>
+       <p>La clôture <strong>annulera définitivement le solde restant</strong> qui ne sera plus livré.</p>
+       <p>Cette action est irréversible.</p>`
+    : `<p>Toutes les lignes ont été réceptionnées.</p>
+       <p>La clôture libérera l'engagement budgétaire et empêchera toute modification ultérieure.</p>`
+
+  try {
+    await ElMessageBox.confirm(message, titre, {
+      dangerouslyUseHTMLString: true,
+      confirmButtonText: 'Clôturer',
+      cancelButtonText: 'Annuler',
+      type: 'warning'
+    })
+  } catch {
+    return
   }
 
-  dialogReception.value = true
-}
-
-const envoyerReception = () => {
-  // Filtre les lignes avec quantité > 0 pour ne pas envoyer du vide
-  const receptions = receptionForm.receptions
-    .filter((r) => Number(r.quantite) > 0)
-    .map((r) => ({
-      ligne_id: r.ligne_id,
-      quantite: Number(r.quantite)
-    }))
-
-  if (!receptions.length) {
-    return ElMessage.warning('Saisissez au moins une quantité à réceptionner.')
-  }
-
-  savingReception.value = true
   router.post(
-    route('commandes.receptionner', props.commande.id),
-    {
-      date_reception: receptionForm.date_reception || null,
-      receptions
-    },
+    route('commandes.cloturer', props.commande.id),
+    {},
     {
       preserveScroll: true,
-      onSuccess: () => {
-        ElMessage.success('Réception enregistrée.')
-        dialogReception.value = false
-      },
+      onStart: () => (cloturing.value = true),
+      onSuccess: () => ElMessage.success('Commande clôturée.'),
       onError: (errors) => {
-        ElMessage.error(Object.values(errors || {})[0] || 'Erreur lors de la réception.')
+        ElMessage.error(Object.values(errors || {}).flat()[0] || 'Erreur lors de la clôture.')
       },
-      onFinish: () => (savingReception.value = false)
+      onFinish: () => (cloturing.value = false)
     }
   )
 }
-
-/* ==============================================================
-   TOTAUX DE RÉCEPTION
-   ============================================================== */
-const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) => sum + Number(r.quantite || 0), 0))
 </script>
 
 <template layout="AuthenticatedLayout">
@@ -180,7 +175,7 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
         effect="light"
         round
       >
-        {{ statutLabel }}
+        {{ commande.libelle_statut }}
       </ElTag>
     </div>
 
@@ -209,6 +204,20 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
         />
         Réceptionner
       </ElButton>
+
+      <ElButton
+        v-if="peutCloturer"
+        type="warning"
+        plain
+        :loading="cloturing"
+        @click="cloturerCommande"
+      >
+        <AppIcon
+          icon="ri:lock-line"
+          style="margin-right: 4px"
+        />
+        Clôturer
+      </ElButton>
     </div>
   </div>
 
@@ -216,7 +225,6 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
        CARTES : INFOS + MONTANTS
        ========================================================== -->
   <div class="cards-grid">
-    <!-- Infos commande -->
     <ElCard shadow="never">
       <template #header>
         <div class="card-title">
@@ -256,7 +264,6 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
       </ElDescriptions>
     </ElCard>
 
-    <!-- Montants -->
     <ElCard shadow="never">
       <template #header>
         <div class="card-title">
@@ -267,13 +274,17 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
 
       <div class="montants">
         <div class="montant">
-          <span class="montant__label">Total</span>
+          <span class="montant__label">Total commande</span>
           <span class="montant__value">{{ formatPrice(commande.total) }}</span>
+        </div>
+        <div class="montant">
+          <span class="montant__label">Total facturé</span>
+          <span class="montant__value">{{ formatPrice(totalFacture) }}</span>
         </div>
         <div class="montant">
           <span class="montant__label">Payé</span>
           <span class="montant__value montant__value--success">
-            {{ formatPrice(commande.montant_paye) }}
+            {{ formatPrice(totalPaye) }}
           </span>
         </div>
         <div class="montant">
@@ -282,15 +293,24 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
             class="montant__value"
             :class="{ 'montant__value--danger': aSoldeDu }"
           >
-            {{ formatPrice(commande.reste_a_payer) }}
+            {{ formatPrice(resteAPayer) }}
+          </span>
+        </div>
+        <div
+          v-if="resteAFacturer > 0"
+          class="montant"
+        >
+          <span class="montant__label">Reste à facturer</span>
+          <span class="montant__value montant__value--warning">
+            {{ formatPrice(resteAFacturer) }}
           </span>
         </div>
         <ElTag
-          :type="aSoldeDu ? 'danger' : 'success'"
+          :type="statutPaiement.type"
           effect="light"
           round
         >
-          {{ aSoldeDu ? 'Solde dû' : 'Soldée' }}
+          {{ statutPaiement.label }}
         </ElTag>
       </div>
     </ElCard>
@@ -318,129 +338,134 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
       </div>
     </template>
 
-    <ElTable
-      :data="commande.lignes"
-      stripe
-      header-cell-class-name="table-header"
-    >
+    <ElTable :data="commande.lignes">
       <ElTableColumn
         label="Produit"
-        min-width="220"
+        min-width="200"
       >
         <template #default="{ row }">
-          <strong>{{ row.produit?.nom || '-' }}</strong>
-          <div
-            v-if="row.produit?.code_barre"
-            class="line-meta"
+          <div>{{ row.produit?.nom || 'Produit supprimé' }}</div>
+          <ElText
+            size="small"
+            type="info"
           >
-            {{ row.produit.code_barre }}
-          </div>
+            {{ row.produit?.categorie || '—' }}
+            <template v-if="row.produit?.code_barre"> · {{ row.produit.code_barre }}</template>
+          </ElText>
         </template>
       </ElTableColumn>
 
       <ElTableColumn
-        label="Unité"
-        width="90"
-        align="center"
-      >
-        <template #default="{ row }">
-          {{ row.produit?.unite || '-' }}
-        </template>
-      </ElTableColumn>
-
-      <ElTableColumn
-        prop="quantite_commandee"
         label="Commandée"
         width="120"
         align="center"
-      />
+      >
+        <template #default="{ row }"> {{ row.quantite_commandee }} {{ row.produit?.unite }} </template>
+      </ElTableColumn>
 
       <ElTableColumn
-        prop="quantite_recue"
         label="Reçue"
         width="110"
         align="center"
       >
         <template #default="{ row }">
-          <ElTag
-            :type="Number(row.quantite_recue) > 0 ? 'success' : 'info'"
-            effect="plain"
-            round
-          >
-            {{ row.quantite_recue }}
-          </ElTag>
+          <span :style="{ color: row.quantite_recue > 0 ? 'var(--el-color-success)' : '' }">
+            {{ row.quantite_recue ?? 0 }}
+          </span>
         </template>
       </ElTableColumn>
 
       <ElTableColumn
-        prop="quantite_restante"
         label="Restante"
         width="110"
         align="center"
       >
         <template #default="{ row }">
-          <ElTag
-            :type="Number(row.quantite_restante) > 0 ? 'warning' : 'success'"
-            effect="plain"
-            round
+          <span :style="{ color: row.quantite_restante > 0 ? 'var(--el-color-warning)' : '' }">
+            {{ row.quantite_restante ?? 0 }}
+          </span>
+        </template>
+      </ElTableColumn>
+
+      <ElTableColumn
+        label="Prix commandé"
+        width="130"
+        align="right"
+      >
+        <template #default="{ row }">{{ formatPrice(row.prix_unitaire) }}</template>
+      </ElTableColumn>
+
+      <ElTableColumn
+        label="Prix réel"
+        width="130"
+        align="right"
+      >
+        <template #default="{ row }">{{ formatPrice(row.prix_unitaire_reel) }}</template>
+      </ElTableColumn>
+
+      <ElTableColumn
+        label="Écart"
+        width="140"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span
+            v-if="row.ecart_prix === 0"
+            style="color: var(--el-text-color-placeholder)"
+            >—</span
           >
-            {{ row.quantite_restante }}
-          </ElTag>
+          <ElTooltip
+            v-else
+            :disabled="!row.note_ecart"
+            :content="row.note_ecart"
+            placement="top"
+          >
+            <span :style="{ color: row.ecart_prix > 0 ? '#f56c6c' : '#67c23a', fontWeight: 600 }">
+              {{ row.ecart_prix > 0 ? '+' : '' }}{{ formatPrice(row.ecart_prix) }}
+              <AppIcon
+                v-if="row.note_ecart"
+                icon="ri:chat-1-line"
+                style="margin-left: 2px"
+              />
+            </span>
+          </ElTooltip>
         </template>
       </ElTableColumn>
 
       <ElTableColumn
-        prop="prix_unitaire"
-        label="Prix unitaire"
-        width="140"
+        label="Sous-total réel"
+        width="150"
         align="right"
       >
         <template #default="{ row }">
-          {{ formatPrice(row.prix_unitaire) }}
+          <strong>{{ formatPrice(row.sous_total_reel) }}</strong>
         </template>
       </ElTableColumn>
 
       <ElTableColumn
-        prop="sous_total"
-        label="Sous-total"
-        width="140"
-        align="right"
-      >
-        <template #default="{ row }">
-          <strong>{{ formatPrice(row.sous_total) }}</strong>
-        </template>
-      </ElTableColumn>
-
-      <ElTableColumn
-        label="État"
-        width="120"
+        label="Statut"
+        width="110"
         align="center"
       >
         <template #default="{ row }">
           <ElTag
             v-if="row.est_recue"
             type="success"
-            effect="light"
-            round
+            size="small"
+            >Reçue</ElTag
           >
-            Reçue
-          </ElTag>
           <ElTag
             v-else-if="row.est_partielle"
             type="warning"
-            effect="light"
-            round
+            size="small"
+            >Partielle</ElTag
           >
-            Partielle
-          </ElTag>
           <ElTag
             v-else
             type="info"
-            effect="light"
-            round
+            size="small"
+            >En attente</ElTag
           >
-            En attente
-          </ElTag>
         </template>
       </ElTableColumn>
     </ElTable>
@@ -452,6 +477,102 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
       <span class="total-label">Total général</span>
       <span class="total-value">{{ formatPrice(commande.total) }}</span>
     </div>
+  </ElCard>
+
+  <!-- ==========================================================
+       FACTURES
+       ========================================================== -->
+  <ElCard
+    shadow="never"
+    class="section-card"
+  >
+    <template #header>
+      <div class="card-title">
+        <AppIcon icon="ri:bill-line" />
+        <span>Factures</span>
+        <ElTag
+          type="info"
+          effect="plain"
+          round
+          size="small"
+        >
+          {{ factures.length }}
+        </ElTag>
+      </div>
+    </template>
+
+    <ElTable
+      v-if="factures.length"
+      :data="factures"
+      stripe
+      header-cell-class-name="table-header"
+    >
+      <ElTableColumn
+        prop="numero_facture"
+        label="N° facture"
+        min-width="150"
+      />
+
+      <ElTableColumn
+        label="Date"
+        width="130"
+      >
+        <template #default="{ row }">{{ formatDate(row.date_facture) }}</template>
+      </ElTableColumn>
+
+      <ElTableColumn
+        label="Montant TTC"
+        width="150"
+        align="right"
+      >
+        <template #default="{ row }">
+          <strong>{{ formatPrice(row.montant_ttc) }}</strong>
+        </template>
+      </ElTableColumn>
+
+      <ElTableColumn
+        label="Payé"
+        width="150"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span style="color: var(--el-color-success)">{{ formatPrice(row.montant_paye) }}</span>
+        </template>
+      </ElTableColumn>
+
+      <ElTableColumn
+        label="Reste à payer"
+        width="150"
+        align="right"
+      >
+        <template #default="{ row }">
+          <span :style="{ color: Number(row.reste_a_payer) > 0 ? 'var(--el-color-danger)' : '' }">
+            {{ formatPrice(row.reste_a_payer) }}
+          </span>
+        </template>
+      </ElTableColumn>
+
+      <ElTableColumn
+        label="Statut"
+        width="130"
+        align="center"
+      >
+        <template #default="{ row }">
+          <ElTag
+            type="info"
+            effect="light"
+            size="small"
+            >{{ row.statut }}</ElTag
+          >
+        </template>
+      </ElTableColumn>
+    </ElTable>
+
+    <ElEmpty
+      v-else
+      description="Aucune facture"
+      :image-size="80"
+    />
   </ElCard>
 
   <!-- ==========================================================
@@ -483,17 +604,13 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
       header-cell-class-name="table-header"
     >
       <ElTableColumn
-        prop="date_paiement"
         label="Date"
         width="130"
       >
-        <template #default="{ row }">
-          {{ formatDate(row.date_paiement) }}
-        </template>
+        <template #default="{ row }">{{ formatDate(row.date_paiement) }}</template>
       </ElTableColumn>
 
       <ElTableColumn
-        prop="montant"
         label="Montant"
         width="150"
         align="right"
@@ -504,38 +621,42 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
       </ElTableColumn>
 
       <ElTableColumn
-        prop="libelle_mode"
-        label="Mode"
-        width="150"
+        label="Facture"
+        min-width="150"
       >
         <template #default="{ row }">
           <ElTag
+            v-if="row.facture"
             type="success"
             effect="plain"
             round
           >
-            {{ row.libelle_mode }}
+            {{ row.facture.numero_facture }}
           </ElTag>
+          <span v-else>-</span>
         </template>
       </ElTableColumn>
 
       <ElTableColumn
-        prop="reference"
         label="Référence"
         min-width="150"
       >
-        <template #default="{ row }">
-          {{ row.reference || '-' }}
-        </template>
+        <template #default="{ row }">{{ row.reference || '-' }}</template>
+      </ElTableColumn>
+
+      <ElTableColumn
+        label="Note"
+        min-width="160"
+        show-overflow-tooltip
+      >
+        <template #default="{ row }">{{ row.note || '-' }}</template>
       </ElTableColumn>
 
       <ElTableColumn
         label="Enregistré par"
         min-width="150"
       >
-        <template #default="{ row }">
-          {{ row.user?.name || '-' }}
-        </template>
+        <template #default="{ row }">{{ row.user?.name || '-' }}</template>
       </ElTableColumn>
     </ElTable>
 
@@ -545,125 +666,7 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
       :image-size="80"
     />
   </ElCard>
-
-  <!-- ==========================================================
-       DIALOG RÉCEPTION
-       ========================================================== -->
-  <ElDialog
-    v-model="dialogReception"
-    title="Réception de la commande"
-    width="640px"
-    :close-on-click-modal="!savingReception"
-    :close-on-press-escape="!savingReception"
-    :show-close="!savingReception"
-  >
-    <ElForm label-position="top">
-      <ElFormItem label="Date de réception">
-        <ElDatePicker
-          v-model="receptionForm.date_reception"
-          type="date"
-          value-format="YYYY-MM-DD"
-          placeholder="Date de réception"
-          style="width: 100%"
-        />
-      </ElFormItem>
-
-      <ElTable
-        :data="receptionForm.receptions"
-        stripe
-        size="small"
-        header-cell-class-name="table-header"
-      >
-        <ElTableColumn
-          label="Produit"
-          min-width="180"
-        >
-          <template #default="{ row }">
-            <strong>{{ row.produit_nom }}</strong>
-          </template>
-        </ElTableColumn>
-
-        <ElTableColumn
-          label="Commandée"
-          width="100"
-          align="center"
-        >
-          <template #default="{ row }">
-            {{ row.quantite_commandee }}
-          </template>
-        </ElTableColumn>
-
-        <ElTableColumn
-          label="Déjà reçue"
-          width="100"
-          align="center"
-        >
-          <template #default="{ row }">
-            {{ row.quantite_recue }}
-          </template>
-        </ElTableColumn>
-
-        <ElTableColumn
-          label="Restante"
-          width="100"
-          align="center"
-        >
-          <template #default="{ row }">
-            <ElTag
-              type="warning"
-              effect="plain"
-              round
-              size="small"
-            >
-              {{ row.quantite_restante }}
-            </ElTag>
-          </template>
-        </ElTableColumn>
-
-        <ElTableColumn
-          label="À réceptionner"
-          width="160"
-        >
-          <template #default="{ row }">
-            <ElInputNumber
-              v-model="row.quantite"
-              :min="0"
-              :max="row.quantite_restante"
-              :step="1"
-              size="small"
-              controls-position="right"
-              style="width: 100%"
-            />
-          </template>
-        </ElTableColumn>
-      </ElTable>
-
-      <div class="total-row total-row--small">
-        <span class="total-label">Total à réceptionner</span>
-        <span class="total-value">{{ totalARecevoir }}</span>
-      </div>
-    </ElForm>
-
-    <template #footer>
-      <div class="dialog-footer">
-        <ElButton
-          :disabled="savingReception"
-          @click="dialogReception = false"
-        >
-          Annuler
-        </ElButton>
-        <ElButton
-          type="success"
-          :loading="savingReception"
-          @click="envoyerReception"
-        >
-          Enregistrer la réception
-        </ElButton>
-      </div>
-    </template>
-  </ElDialog>
 </template>
-
 <style scoped>
 /* ==============================================================
    EN-TÊTE
@@ -792,10 +795,22 @@ const totalARecevoir = computed(() => receptionForm.receptions.reduce((sum, r) =
 /* ==============================================================
    DIALOG
    ============================================================== */
+
+.reception-dialog-content {
+  max-height: 75vh;
+  overflow-y: auto;
+  overflow-x: auto;
+  padding: 5px;
+}
+
 .dialog-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 10px;
+}
+
+.montant__value--warning {
+  color: var(--el-color-warning);
 }
 
 /* ==============================================================

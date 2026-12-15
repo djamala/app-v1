@@ -118,6 +118,8 @@ export default {
     suppliers: 'Suppliers',
     supplier_list: 'Supplier List',
     purchases: 'Purchase Orders',
+    receptions: 'Receptions',
+    invoices: 'Supplier Invoices',
 
     // ==============================================================
     // RAPPORTS
@@ -125,7 +127,7 @@ export default {
     reports: 'Reports',
     sales_report: 'Sales Report',
     stock_report: 'Stock Report',
-    clients_report: 'Clients Report',
+    clients_report: 'Customers Report',
     financial_report: 'Financial Report',
 
     // ==============================================================

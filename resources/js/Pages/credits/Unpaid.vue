@@ -1,6 +1,7 @@
 <script setup>
+import RemboursementDialog from '@/Components/RemboursementDialog.vue'
 import { Head, router } from '@inertiajs/vue3'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import debounce from 'lodash/debounce'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -8,7 +9,8 @@ const props = defineProps({
   ventes: { type: Object, required: true },
   totaux: { type: Object, default: () => ({}) },
   clients: { type: Array, default: () => [] },
-  filters: { type: Object, default: () => ({}) }
+  filters: { type: Object, default: () => ({}) },
+  moyens: { type: Array, default: () => [] }
 })
 
 /* ==============================================================
@@ -142,45 +144,69 @@ const voirClient = (client) => {
   router.visit(route('credits.show', client.id))
 }
 
-const encaisser = async (vente) => {
-  if (Number(vente.reste_a_payer) <= 0) {
-    return ElMessage.info('Cette vente est déjà soldée.')
-  }
+// const encaisser = async (vente) => {
+//   if (Number(vente.reste_a_payer) <= 0) {
+//     return ElMessage.info('Cette vente est déjà soldée.')
+//   }
 
-  let montant
-  try {
-    const { value } = await ElMessageBox.prompt(
-      `Encaisser un remboursement pour le reçu ${vente.numero_recu}.\n` + `Client : ${vente.client?.nom || 'Client comptoir'}\n` + `Reste dû : ${formatPrice(vente.reste_a_payer)}`,
-      'Remboursement',
-      {
-        confirmButtonText: 'Encaisser',
-        cancelButtonText: 'Annuler',
-        inputType: 'number',
-        inputPlaceholder: `Montant (max ${vente.reste_a_payer})`,
-        inputValidator: (v) => {
-          const n = Number(v)
-          if (!n || n <= 0) return 'Montant invalide.'
-          if (n > Number(vente.reste_a_payer)) return 'Le montant dépasse le reste dû.'
-          return true
-        }
-      }
-    )
-    montant = Number(value)
-  } catch {
-    return
-  }
+//   let montant
+//   try {
+//     const { value } = await ElMessageBox.prompt(
+//       `Encaisser un remboursement pour le reçu ${vente.numero_recu}.\n` + `Client : ${vente.client?.nom || 'Client comptoir'}\n` + `Reste dû : ${formatPrice(vente.reste_a_payer)}`,
+//       'Remboursement',
+//       {
+//         confirmButtonText: 'Encaisser',
+//         cancelButtonText: 'Annuler',
+//         inputType: 'number',
+//         inputPlaceholder: `Montant (max ${vente.reste_a_payer})`,
+//         inputValidator: (v) => {
+//           const n = Number(v)
+//           if (!n || n <= 0) return 'Montant invalide.'
+//           if (n > Number(vente.reste_a_payer)) return 'Le montant dépasse le reste dû.'
+//           return true
+//         }
+//       }
+//     )
+//     montant = Number(value)
+//   } catch {
+//     return
+//   }
 
-  router.post(
-    route('caisse.ventes.rembourser', vente.id),
-    { montant },
-    {
-      preserveScroll: true,
-      onSuccess: () => ElMessage.success('Remboursement enregistré.'),
-      onError: (errors) => {
-        ElMessage.error(Object.values(errors)[0] || 'Erreur lors du remboursement.')
-      }
-    }
-  )
+//   router.post(
+//     route('caisse.ventes.rembourser', vente.id),
+//     { montant },
+//     {
+//       preserveScroll: true,
+//       onSuccess: () => ElMessage.success('Remboursement enregistré.'),
+//       onError: (errors) => {
+//         ElMessage.error(Object.values(errors)[0] || 'Erreur lors du remboursement.')
+//       }
+//     }
+//   )
+// }
+
+/* ==============================================================
+   REMBOURSEMENT (défini AVANT handleAction)
+   ============================================================== */
+const estAnnulee = (vente) => !!vente.annulee_at
+const estPayee = (vente) => Number(vente.reste_a_payer) <= 0
+
+const dialogRemboursement = ref(false)
+const venteARembourser = ref(null)
+
+const ouvrirRemboursement = (vente) => {
+  if (estAnnulee(vente)) return ElMessage.info('Vente annulée.')
+  if (estPayee(vente)) return ElMessage.info('Cette vente est déjà soldée.')
+
+  venteARembourser.value = vente
+  dialogRemboursement.value = true
+}
+
+const onRemboursementSuccess = (vente) => {
+  // Inertia recharge automatiquement la page après le router.post
+  // du composant. On n'a rien à faire, sauf si on veut un comportement
+  // custom (logger, analytics, etc.)
+  venteARembourser.value = null
 }
 </script>
 
@@ -449,7 +475,7 @@ const encaisser = async (vente) => {
               v-if="Number(row.reste_a_payer) > 0"
               type="primary"
               size="small"
-              @click="encaisser(row)"
+              @click="ouvrirRemboursement(row)"
             >
               <AppIcon
                 icon="ri:money-dollar-circle-line"
@@ -547,6 +573,18 @@ const encaisser = async (vente) => {
       />
     </div>
   </ElCard>
+
+  <!-- ============================================================
+       DIALOG REMBOURSEMENT
+       ============================================================ -->
+  <RemboursementDialog
+    v-model="dialogRemboursement"
+    :vente="venteARembourser"
+    :client-nom="venteARembourser?.client?.nom"
+    :moyens="moyens"
+    :redirect-to="route('credits.unpaid', $page.props.filters)"
+    @success="onRemboursementSuccess"
+  />
 </template>
 
 <style scoped>

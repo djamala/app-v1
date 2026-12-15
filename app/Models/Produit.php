@@ -12,7 +12,7 @@ class Produit extends Model
 {
   use HasFactory, SoftDeletes;
 
- protected $fillable = [
+  protected $fillable = [
     'uuid',
     'nom',
     'code_barre',
@@ -28,7 +28,9 @@ class Produit extends Model
     'actif',
     'is_synced',
     'image_path',
-];
+    'prix_achat_cmp',
+    'prix_achat_maj_at',
+  ];
 
   protected $casts = [
     'prix_achat'        => 'decimal:2',
@@ -38,6 +40,8 @@ class Produit extends Model
     'seuil_alerte'      => 'integer',
     'actif'             => 'boolean',
     'is_synced'         => 'boolean',
+    'prix_achat_cmp'     => 'decimal:2',
+    'prix_achat_maj_at'  => 'datetime',
   ];
 
   protected $appends = ['image_url']; // ← expose l'URL dans le JSON
@@ -89,11 +93,15 @@ class Produit extends Model
     return $this->belongsTo(Unite::class);
   }
 
- public function categorie()
+  public function categorie()
   {
-      return $this->belongsTo(Categorie::class, 'categorie_id');
+    return $this->belongsTo(Categorie::class, 'categorie_id');
   }
 
+  public function historiquePrix()
+  {
+    return $this->hasMany(HistoriquePrixProduit::class);
+  }
 
     // ---------------------------------------------------------------
     // Accesseurs

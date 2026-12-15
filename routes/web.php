@@ -6,6 +6,7 @@ use App\Http\Controllers\ClientController;
 use App\Http\Controllers\CommandeFournisseurController;
 use App\Http\Controllers\CreditController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\FactureFournisseurController;
 use App\Http\Controllers\FournisseurController;
 use App\Http\Controllers\InventaireController;
 use App\Http\Controllers\MailPreviewController;
@@ -16,7 +17,9 @@ use App\Http\Controllers\RapportClientController;
 use App\Http\Controllers\RapportFinancierController;
 use App\Http\Controllers\RapportStockController;
 use App\Http\Controllers\RapportVenteController;
+use App\Http\Controllers\ReceptionController;
 use App\Http\Controllers\RecuController;
+use App\Http\Controllers\RemboursementController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\SettingsController;
@@ -93,6 +96,7 @@ Route::middleware('auth')->group(function () {
 
   Route::get('/clients', [ClientController::class, 'index'])->name('clients.index');
   Route::post('/clients', [ClientController::class, 'store'])->name('clients.store');
+  Route::get('/clients/{client}', [ClientController::class, 'show'])->name('clients.show');
   Route::put('/clients/{client}', [ClientController::class, 'update'])->name('clients.update');
   Route::delete('/clients/{client}', [ClientController::class, 'destroy'])->name('clients.destroy');
 
@@ -126,6 +130,8 @@ Route::middleware('auth')->group(function () {
   Route::post('/commandes/{commande}/valider', [CommandeFournisseurController::class, 'valider'])->name('commandes.valider');
   Route::post('/commandes/{commande}/receptionner', [CommandeFournisseurController::class, 'receptionner'])->name('commandes.receptionner');
   Route::post('/commandes/{commande}/annuler', [CommandeFournisseurController::class, 'annuler'])->name('commandes.annuler');
+  Route::get('commandes/{commande}/reception', [CommandeFournisseurController::class, 'reception'])->name('commandes.reception');
+  Route::post('/commandes/{commande}/cloturer', [CommandeFournisseurController::class, 'cloturer'])->name('commandes.cloturer');
 
   // ================================================================
   // INVENTAIRES
@@ -220,8 +226,29 @@ Route::middleware('auth')->group(function () {
   Route::get('/rapports/clients/export',   [RapportClientController::class, 'export'])->name('rapports.clients.export');
   Route::get('/rapports/financier/export', [RapportFinancierController::class, 'export'])->name('rapports.financier.export');
 
-
+  // ================================================================
+  // CHANGER DE LANGUE
+  // ================================================================
   Route::put('/user/locale', [UserLocaleController::class, 'update'])->name('user.locale.update');
+
+  // ================================================================
+  // PAIEMENTS CLIENT
+  // ================================================================
+  Route::get('/remboursements', [RemboursementController::class, 'index'])->name('remboursements.index');
+
+  // ================================================================
+  // RÉCEPTION COMMANDES
+  // ================================================================
+  Route::get('/receptions', [ReceptionController::class, 'index'])->name('receptions.index');
+  Route::get('/receptions/{reception}', [ReceptionController::class, 'show'])->name('receptions.show');
+
+  // ================================================================
+  // FACTURES  COMMANDES
+  // ================================================================
+  Route::resource('factures-fournisseurs', FactureFournisseurController::class)->parameters(['factures-fournisseurs' => 'facture'])->only(['index', 'create', 'store', 'show']);
+  Route::post('factures-fournisseurs/{facture}/paiements',[FactureFournisseurController::class, 'storePaiement'])->name('factures-fournisseurs.paiements.store');
+  Route::post('factures-fournisseurs/{facture}/annuler', [FactureFournisseurController::class, 'annuler'])->name('factures-fournisseurs.annuler');
+  
 });
 
 require __DIR__ . '/auth.php';

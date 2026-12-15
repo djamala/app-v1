@@ -291,7 +291,7 @@ const annuler = () => router.visit(route('commandes-fournisseurs.index'))
                   v-if="item.unite"
                   class="suggestion-item__unit"
                 >
-                  / {{ item.unite }}
+                  / {{ item.unite.nom }}
                 </span>
               </div>
             </div>
@@ -340,7 +340,7 @@ const annuler = () => router.visit(route('commandes-fournisseurs.index'))
           align="center"
         >
           <template #default="{ row }">
-            {{ row.unite || '-' }}
+            {{ row.unite.nom || '-' }}
           </template>
         </ElTableColumn>
 

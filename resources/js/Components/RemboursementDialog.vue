@@ -1,30 +1,43 @@
 <script setup>
-import { router } from '@inertiajs/vue3'
+import { Link, router, usePage } from '@inertiajs/vue3'
 import { ElMessage } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   vente: { type: Object, default: null },
-  clientNom: { type: String, default: null }
+  clientNom: { type: String, default: null },
+  moyens: { type: Array, default: () => [] },
+  redirectTo: { type: String, default: null }
 })
 
 const emit = defineEmits(['update:modelValue', 'success'])
+
+const page = usePage()
 
 /* ==============================================================
    ÉTAT LOCAL
    ============================================================== */
 const montant = ref(0)
 const note = ref('')
-const modePaiement = ref('espece')
+const modePaiement = ref('')
 const enCours = ref(false)
 
-const modesPaiement = [
-  { value: 'espece', label: 'Espèces', icon: 'ri:money-cny-circle-line' },
-  { value: 'mobile_money', label: 'Mobile Money', icon: 'ri:smartphone-line' },
-  { value: 'carte', label: 'Carte', icon: 'ri:bank-card-line' },
-  { value: 'virement', label: 'Virement', icon: 'ri:exchange-line' }
-]
+/* ==============================================================
+   MOYENS DE PAIEMENT
+   Priorité : props.moyens → shared page.props.moyensPaiement
+   Normalise : { value, label, icon }
+   ============================================================== */
+const modesPaiement = computed(() => {
+  const source = props.moyens?.length ? props.moyens : page.props.moyensPaiement || []
+
+  return source.map((m) => ({
+    // value: m.code || String(m.id),
+    value: m.id || m.code,
+    label: m.nom,
+    icon: m.icone || 'ri:wallet-3-line'
+  }))
+})
 
 /* ==============================================================
    VISIBILITÉ (v-model)
@@ -36,17 +49,34 @@ const visible = computed({
 
 /* ==============================================================
    INITIALISATION À L'OUVERTURE
+   - reset montant & note
+   - conserve modePaiement s'il est toujours valide
+   - sinon prend le premier moyen actif (jamais 'espece' en dur)
    ============================================================== */
 watch(
   () => props.modelValue,
   (ouvert) => {
-    if (ouvert && props.vente) {
-      montant.value = Number(props.vente.reste_a_payer)
-      note.value = ''
-      modePaiement.value = 'espece'
+    console.log('[DEBUG] watch modelValue →', ouvert, '| modePaiement avant:', JSON.stringify(modePaiement.value))
+    if (!ouvert || !props.vente) return
+
+    montant.value = Number(props.vente.reste_a_payer) || 0
+    note.value = ''
+
+    const list = modesPaiement.value
+    const current = modePaiement.value
+    if (!current || !list.some((m) => m.value === current)) {
+      modePaiement.value = list[0]?.value ?? ''
     }
+    console.log('[DEBUG] watch modelValue → modePaiement après:', JSON.stringify(modePaiement.value))
   }
 )
+
+/* Si la liste des moyens arrive après l'ouverture (async), on comble */
+watch(modesPaiement, (list) => {
+  if (!visible.value) return
+  if (modePaiement.value && list.some((m) => m.value === modePaiement.value)) return
+  modePaiement.value = list[0]?.value ?? ''
+})
 
 /* ==============================================================
    CALCULS
@@ -57,7 +87,9 @@ const resteActuel = computed(() => Number(props.vente?.reste_a_payer || 0))
 const montantNum = computed(() => Number(montant.value || 0))
 
 const nouveauReste = computed(() => Math.max(0, resteActuel.value - montantNum.value))
-const estSoldee = computed(() => props.vente && montantNum.value >= resteActuel.value && montantNum.value > 0)
+
+/* Ne jamais considérer "soldée" une vente déjà à 0 */
+const estSoldee = computed(() => resteActuel.value > 0 && montantNum.value >= resteActuel.value)
 
 const tauxActuel = computed(() => {
   if (total.value <= 0) return 0
@@ -70,6 +102,8 @@ const tauxApres = computed(() => {
   return Math.min(100, Math.round((nouveauPaye / total.value) * 100))
 })
 
+const peutValider = computed(() => !enCours.value && montantNum.value > 0 && montantNum.value <= resteActuel.value && !!modePaiement.value)
+
 /* ==============================================================
    FORMATAGE
    ============================================================== */
@@ -81,10 +115,12 @@ const formatPrice = (v) =>
   }).format(Number(v || 0))
 
 /* ==============================================================
-   RACCOURCIS MONTANT
+   RACCOURCIS MONTANT (bornés entre 1 et reste)
    ============================================================== */
 const setPourcentage = (pct) => {
-  montant.value = Math.round(resteActuel.value * (pct / 100))
+  if (resteActuel.value <= 0) return
+  const v = Math.round(resteActuel.value * (pct / 100))
+  montant.value = Math.max(1, Math.min(v, resteActuel.value))
 }
 
 const setMontantExact = () => {
@@ -93,8 +129,10 @@ const setMontantExact = () => {
 
 /* ==============================================================
    VALIDATION + ENVOI
+   - capture des valeurs avant la requête (évite race condition)
    ============================================================== */
 const valider = () => {
+  console.log('[DEBUG] valider() → modePaiement =', JSON.stringify(modePaiement.value))
   const vente = props.vente
   if (!vente) return
 
@@ -104,20 +142,29 @@ const valider = () => {
   if (montantNum.value > resteActuel.value) {
     return ElMessage.warning(`Le montant ne peut pas dépasser ${formatPrice(resteActuel.value)}.`)
   }
+  if (!modePaiement.value) {
+    return ElMessage.warning('Sélectionnez un mode de paiement.')
+  }
 
   enCours.value = true
 
+  // Snapshot
+  const venteId = vente.id
+  const montantEnvoye = montantNum.value
+  const etaitSoldee = estSoldee.value
+
   router.post(
-    route('caisse.ventes.rembourser', vente.id),
+    route('caisse.ventes.rembourser', venteId),
     {
-      montant: montantNum.value,
-      mode_paiement: modePaiement.value,
-      note: note.value || null
+      montant: montantEnvoye,
+      moyen_paiement_id: modePaiement.value,
+      note: note.value || null,
+      redirect_to: props.redirectTo || null
     },
     {
       preserveScroll: true,
       onSuccess: () => {
-        ElMessage.success(estSoldee.value ? `Vente soldée — ${formatPrice(montantNum.value)} encaissés.` : `Remboursement de ${formatPrice(montantNum.value)} enregistré.`)
+        ElMessage.success(etaitSoldee ? `Vente soldée — ${formatPrice(montantEnvoye)} encaissés.` : `Remboursement de ${formatPrice(montantEnvoye)} enregistré.`)
         emit('success', vente)
         visible.value = false
       },
@@ -130,6 +177,7 @@ const valider = () => {
 }
 
 const annuler = () => {
+  if (enCours.value) return
   visible.value = false
 }
 </script>
@@ -143,6 +191,7 @@ const annuler = () => {
     :show-close="!enCours"
     class="remboursement-dialog"
     top="6vh"
+    aria-labelledby="remboursement-title"
   >
     <!-- ============================================================
          HEADER PERSONNALISÉ
@@ -152,11 +201,12 @@ const annuler = () => {
         <div
           class="dlg-header__badge"
           :class="{ 'is-soldee': estSoldee }"
+          aria-hidden="true"
         >
           <AppIcon :icon="estSoldee ? 'ri:check-double-line' : 'ri:money-dollar-circle-line'" />
         </div>
         <div class="dlg-header__text">
-          <h3>Encaisser un paiement</h3>
+          <h3 id="remboursement-title">Encaisser un paiement</h3>
           <span
             v-if="vente"
             class="dlg-header__ref"
@@ -226,9 +276,10 @@ const annuler = () => {
       </div>
 
       <!-- ============================================================
-           MONTANT
+           FORMULAIRE
            ============================================================ -->
       <ElForm
+        :model="{ modePaiement }"
         label-position="top"
         class="dlg-form"
       >
@@ -240,25 +291,32 @@ const annuler = () => {
                 <ElButton
                   size="small"
                   text
+                  :disabled="enCours || resteActuel <= 0"
                   @click="setPourcentage(25)"
-                  >25%</ElButton
                 >
+                  25%
+                </ElButton>
                 <ElButton
                   size="small"
                   text
+                  :disabled="enCours || resteActuel <= 0"
                   @click="setPourcentage(50)"
-                  >50%</ElButton
                 >
+                  50%
+                </ElButton>
                 <ElButton
                   size="small"
                   text
+                  :disabled="enCours || resteActuel <= 0"
                   @click="setPourcentage(75)"
-                  >75%</ElButton
                 >
+                  75%
+                </ElButton>
                 <ElButton
                   size="small"
                   type="primary"
                   text
+                  :disabled="enCours || resteActuel <= 0"
                   @click="setMontantExact"
                 >
                   Tout solder
@@ -270,9 +328,9 @@ const annuler = () => {
           <ElInputNumber
             v-model="montant"
             :min="1"
-            :max="resteActuel"
+            :max="Math.max(1, resteActuel)"
             :step="500"
-            :disabled="enCours"
+            :disabled="enCours || resteActuel <= 0"
             controls-position="right"
             size="large"
             style="width: 100%"
@@ -284,11 +342,22 @@ const annuler = () => {
         <!-- ============================================================
              MODE DE PAIEMENT
              ============================================================ -->
-        <ElFormItem label="Mode de paiement">
+        <ElFormItem
+          label="Mode de paiement"
+          prop="modePaiement"
+          :rules="[
+            {
+              required: true,
+              message: 'Sélectionnez un mode de paiement',
+              trigger: 'change'
+            }
+          ]"
+        >
           <ElRadioGroup
             v-model="modePaiement"
-            :disabled="enCours"
+            :disabled="enCours || !modesPaiement.length"
             class="mode-group"
+            @change="(val) => console.log('[DEBUG] radio change →', JSON.stringify(val))"
           >
             <ElRadioButton
               v-for="m in modesPaiement"
@@ -296,12 +365,29 @@ const annuler = () => {
               :value="m.value"
             >
               <AppIcon
+                v-if="m.icon"
                 :icon="m.icon"
+                aria-hidden="true"
                 style="margin-right: 4px"
               />
               {{ m.label }}
             </ElRadioButton>
           </ElRadioGroup>
+
+          <!-- Fallback si aucun moyen actif -->
+          <div
+            v-if="!modesPaiement.length"
+            class="mode-empty"
+          >
+            Aucun moyen de paiement actif.
+            <Link
+              :href="route('settings.paiement')"
+              target="_blank"
+              rel="noopener"
+            >
+              Configurer
+            </Link>
+          </div>
         </ElFormItem>
 
         <!-- ============================================================
@@ -337,12 +423,13 @@ const annuler = () => {
           <ElButton
             :disabled="enCours"
             @click="annuler"
-            >Annuler</ElButton
           >
+            Annuler
+          </ElButton>
           <ElButton
             type="primary"
             :loading="enCours"
-            :disabled="!montant || montant <= 0"
+            :disabled="!peutValider"
             size="large"
             @click="valider"
           >
@@ -498,6 +585,15 @@ const annuler = () => {
 .mode-group :deep(.el-radio-button__inner) {
   display: inline-flex;
   align-items: center;
+}
+.mode-empty {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.mode-empty a {
+  color: var(--el-color-primary);
+  text-decoration: underline;
 }
 
 /* ==============================================================

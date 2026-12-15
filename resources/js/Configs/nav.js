@@ -355,21 +355,21 @@ export const nav = [
         labelKey: 'navigation.client_list',
         icon: 'ri:group-line',
         route: 'clients.index',
-        can: 'clients.view',
+        can: 'clients.list.view'
       },
       {
         key: 'clients.credits',
         labelKey: 'navigation.credits',
         icon: 'ri:hand-coin-line',
         route: 'credits.index',
-        can: 'credits.view',
+        can: 'clients.credits.view'
       },
       {
         key: 'clients.debts',
         labelKey: 'navigation.unpaid',
         icon: 'ri:error-warning-line',
         route: 'credits.unpaid',
-        can: 'credits.view',
+        can: 'clients.credits.view'
       }
     ]
   },
@@ -387,14 +387,28 @@ export const nav = [
         labelKey: 'navigation.supplier_list',
         icon: 'ri:building-2-line',
         route: 'fournisseurs.index',
-        can: 'fournisseurs.view',
+        can: 'fournisseurs.index.view'
       },
       {
         key: 'fournisseurs.commandes',
         labelKey: 'navigation.purchases',
         icon: 'ri:file-list-3-line',
         route: 'commandes.index',
-        can: 'fournisseurs.commandes.view',
+        can: 'fournisseurs.commandes.view'
+      },
+      {
+        key: 'fournisseurs.receptions',
+        labelKey: 'navigation.receptions',
+        icon: 'ri:inbox-archive-line',
+        route: 'receptions.index',
+        // can: 'fournisseurs.receptions.view'
+      },
+      {
+        key: 'fournisseurs.factures',
+        labelKey: 'navigation.invoices',
+        icon: 'ri:bill-line',
+        route: 'factures-fournisseurs.index',
+        // can: 'fournisseurs.factures.view'
       }
     ]
   },
@@ -412,28 +426,28 @@ export const nav = [
         labelKey: 'navigation.sales_report',
         icon: 'ri:file-chart-line',
         route: 'rapports.ventes',
-        can: 'rapports.ventes.view',
+        can: 'rapports.ventes.view'
       },
       {
         key: 'rapports.stock',
         labelKey: 'navigation.stock_report',
         icon: 'ri:archive-drawer-line',
         route: 'rapports.stock',
-        can: 'rapports.stock.view',
+        can: 'rapports.stock.view'
       },
       {
         key: 'rapports.clients',
         labelKey: 'navigation.clients_report',
         icon: 'ri:user-star-line',
         route: 'rapports.clients',
-        can: 'rapports.clients.view',
+        can: 'rapports.clients.view'
       },
       {
         key: 'rapports.financier',
         labelKey: 'navigation.financial_report',
         icon: 'ri:bank-card-line',
         route: 'rapports.financier',
-        can: 'rapports.financier.view',
+        can: 'rapports.financier.view'
       }
     ]
   },
@@ -451,7 +465,7 @@ export const nav = [
         labelKey: 'navigation.users',
         icon: 'ri:group-line',
         route: 'users',
-        can: 'utilisateurs.view',
+        can: 'utilisateurs.view'
       }
     ]
   },
@@ -469,14 +483,14 @@ export const nav = [
         labelKey: 'navigation.roles',
         icon: 'ri:shield-user-line',
         route: 'roles',
-        can: 'securite.roles.view',
+        can: 'securite.roles.view'
       },
       {
         key: 'securite.permissions',
         labelKey: 'navigation.permissions',
         icon: 'ri:lock-line',
         route: 'permissions',
-        can: 'securite.permissions.view',
+        can: 'securite.permissions.view'
       }
     ]
   },
@@ -494,21 +508,21 @@ export const nav = [
         labelKey: 'navigation.shop_settings',
         icon: 'ri:store-line',
         route: 'settings.boutique',
-        can: 'parametres.boutique.view',
+        can: 'parametres.boutique.view'
       },
       {
         key: 'parametres.paiement',
         labelKey: 'navigation.payment_methods',
         icon: 'ri:bank-card-2-line',
         route: 'settings.paiement',
-        can: 'parametres.paiement.view',
+        can: 'parametres.paiement.view'
       },
       {
         key: 'parametres.impression',
         labelKey: 'navigation.printing',
         icon: 'ri:printer-line',
         route: 'settings.impression',
-        can: 'parametres.impression.view',
+        can: 'parametres.impression.view'
       }
     ]
   },

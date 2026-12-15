@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Client;
-// use App\Models\CreditTransaction;
+use App\Models\MoyenPaiement;
 use App\Models\Vente;
 use App\Services\CreditService;
 use Illuminate\Http\Request;
@@ -212,9 +212,21 @@ class CreditController extends Controller
                 ->count('client_id'),
         ];
 
+
+      $moyens = MoyenPaiement::orderBy('ordre')
+        ->where('actif', true)
+        ->get()
+        ->map(fn($m) => [
+          'id'    => $m->id,
+          'nom'   => $m->nom,
+          'icone' => $m->icone,
+          'code'  => $m->code
+        ]);
+
         return Inertia::render('credits/Unpaid', [
             'ventes'  => $ventes,
             'totaux'  => $totaux,
+            'moyens'  => $moyens,
             'clients' => Client::orderBy('nom')->get(['id', 'nom', 'telephone'])
                 ->map(fn ($c) => [
                     'id' => $c->id,

@@ -2,84 +2,85 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Services\GenerateurNumero;
+use App\Services\GenerateurNumeroService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 class PaiementFournisseur extends Model
 {
-    use HasFactory;
+  protected $table = 'paiements_fournisseurs';
 
-    protected $table = 'paiements_fournisseurs';
+  protected $fillable = [
+    'facture_fournisseur_id',
+    'numero_paiement',
+    'fournisseur_id',
+    'user_id',
+    'date_paiement',
+    'montant',
+    'moyen_paiement_id',   // ✅ remplace 'mode'
+    'reference',
+    'justificatif_path',
+    'note',
+  ];
 
-    protected $fillable = [
-        'uuid',
-        'commande_fournisseur_id',
-        'fournisseur_id',
-        'user_id',
-        'montant',
-        'mode_paiement',
-        'reference',
-        'note',
-        'date_paiement',
-        'is_synced',
-    ];
+  protected $casts = [
+    'date_paiement' => 'date',
+    'montant'       => 'float',
+  ];
 
-    protected $casts = [
-        'montant'       => 'decimal:2',
-        'date_paiement' => 'date',
-        'is_synced'     => 'boolean',
-    ];
+  protected static function booted(): void
+  {
+    static::creating(function (self $p) {
+      $p->uuid ??= (string) Str::uuid();
+      $p->numero_paiement ??= app(GenerateurNumeroService::class)->suivant('PAI');
+    });
 
-    protected static function booted(): void
-    {
-        static::creating(function (PaiementFournisseur $paiement) {
-            if (empty($paiement->uuid)) {
-                $paiement->uuid = (string) Str::uuid();
-            }
-        });
-    }
+    // 🔒 Un paiement ne se supprime pas : il fait partie de l'historique comptable
+    static::deleting(function (self $p) {
+      throw new \DomainException(
+        'Les paiements ne peuvent pas être supprimés. Annulez la facture associée.'
+      );
+    });
+  }
 
-    // ---------------------------------------------------------------
-    // Relations
-    // ---------------------------------------------------------------
+  /* ============================================================
+       RELATIONS
+       ============================================================ */
+  public function facture()
+  {
+    return $this->belongsTo(FactureFournisseur::class, 'facture_fournisseur_id');
+  }
 
-    public function commande()
-    {
-        return $this->belongsTo(CommandeFournisseur::class, 'commande_fournisseur_id');
-    }
+  public function user()
+  {
+    return $this->belongsTo(User::class);
+  }
 
-    public function fournisseur()
-    {
-        return $this->belongsTo(Fournisseur::class);
-    }
+  public function moyenPaiement()
+  {
+    return $this->belongsTo(MoyenPaiement::class, 'moyen_paiement_id');
+  }
 
-    public function user()
-    {
-        return $this->belongsTo(User::class);
-    }
+  /* ============================================================
+       SCOPES
+       ============================================================ */
+  public function scopeParMoyen($query, int $moyenId)
+  {
+    return $query->where('moyen_paiement_id', $moyenId);
+  }
 
-    // ---------------------------------------------------------------
-    // Accesseurs
-    // ---------------------------------------------------------------
+  public function scopeEntreDates($query, $debut, $fin)
+  {
+    return $query->whereBetween('date_paiement', [$debut, $fin]);
+  }
 
-    public function getLibelleModeAttribute(): string
-    {
-        return match ($this->mode_paiement) {
-            'especes'      => 'Espèces',
-            'virement'     => 'Virement',
-            'cheque'       => 'Chèque',
-            'mobile_money' => 'Mobile Money',
-            default        => $this->mode_paiement ?? '—',
-        };
-    }
-
-    // ---------------------------------------------------------------
-    // Scopes
-    // ---------------------------------------------------------------
-
-    public function scopeEntreDates($query, $debut, $fin)
-    {
-        return $query->whereBetween('date_paiement', [$debut, $fin]);
-    }
+  /* ============================================================
+       HELPERS
+       ============================================================ */
+  public function estModifiable(): bool
+  {
+    // Un paiement est modifiable uniquement dans les 24h après création
+    return $this->created_at->diffInHours(now()) < 24;
+  }
 }
