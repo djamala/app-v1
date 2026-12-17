@@ -14,8 +14,14 @@ const props = defineProps({
 /* ==============================================================
    ÉTAT LOCAL DES FILTRES
    ============================================================== */
+const parseActif = (value) => {
+  if (value === true || value === 1 || value === '1') return true
+  if (value === false || value === 0 || value === '0') return false
+  return null
+}
+
 const search = ref(props.filters?.search || '')
-const actif = ref(props.filters?.actif === '1' || props.filters?.actif === 1 ? true : props.filters?.actif === '0' || props.filters?.actif === 0 ? false : null)
+const actif = ref(parseActif(props.filters?.actif))
 const perPage = ref(Number(props.filters?.per_page) || 25)
 
 const sortField = ref(props.filters?.sort || 'nom')
@@ -64,7 +70,8 @@ const visit = (extra = {}) => {
     preserveState: true,
     preserveScroll: true,
     replace: true,
-    only: ['fournisseurs'],
+    // ⚠️ Inclure 'totaux' sinon le total ne se met pas à jour après filtrage
+    only: ['fournisseurs', 'totaux'],
     onStart: () => (loading.value = true),
     onFinish: () => (loading.value = false),
     onError: (errors) => {
@@ -83,6 +90,9 @@ const applyFilters = () => visit({ page: 1 })
 const resetFilters = () => {
   search.value = ''
   actif.value = null
+  // ⚠️ Réinitialiser aussi le tri
+  sortField.value = 'nom'
+  sortDirection.value = 'asc'
   visit({ page: 1 })
 }
 
@@ -132,10 +142,7 @@ const formatDate = (date) => {
    ============================================================== */
 const aSoldeDu = (fournisseur) => Number(fournisseur.solde_du) > 0
 
-const soldeTagType = (fournisseur) => {
-  if (!aSoldeDu(fournisseur)) return 'success'
-  return 'danger'
-}
+const soldeTagType = (fournisseur) => (aSoldeDu(fournisseur) ? 'danger' : 'success')
 
 const soldeLabel = (fournisseur) => (aSoldeDu(fournisseur) ? `Dû : ${formatPrice(fournisseur.solde_du)}` : 'À jour')
 
@@ -165,7 +172,7 @@ const ouvrirEdition = (fournisseur) => {
 const supprimerFournisseur = async (fournisseur) => {
   try {
     await ElMessageBox.confirm(
-      `Supprimer le fournisseur « ${fournisseur.nom} » ?\n\n` + `Cette action est réversible (soft delete) mais le fournisseur ` + `n'apparaîtra plus dans les listes.`,
+      `Supprimer le fournisseur « ${fournisseur.nom} » ?\n\nCette action est réversible (soft delete) mais le fournisseur n'apparaîtra plus dans les listes.`,
       'Supprimer le fournisseur',
       {
         confirmButtonText: 'Supprimer',

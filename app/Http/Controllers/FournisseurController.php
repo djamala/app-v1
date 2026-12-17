@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\CommandeFournisseur;
+use App\Models\FactureFournisseur;
 use App\Models\Fournisseur;
 use App\Services\FournisseurService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class FournisseurController extends Controller
@@ -17,6 +19,73 @@ class FournisseurController extends Controller
   /* ============================================================
        LISTE
        ============================================================ */
+  // public function index(Request $request)
+  // {
+  //   $request->validate([
+  //     'search'    => 'nullable|string|max:100',
+  //     'actif'     => 'nullable|in:0,1',
+  //     'per_page'  => 'nullable|integer|in:10,25,50,100',
+  //     'sort'      => 'nullable|in:nom,created_at',
+  //     'direction' => 'nullable|in:asc,desc',
+  //   ]);
+
+  //   $query = Fournisseur::query()
+  //     ->withCount(['commandes', 'paiements'])
+  //     ->withSum(['commandes as solde_du' => fn($q) => $q->where('statut', '!=', 'annulee')], 'reste_a_payer');
+
+  //   if ($request->filled('search')) {
+  //     $query->recherche($request->input('search'));
+  //   }
+  //   if ($request->filled('actif')) {
+  //     $query->where('actif', (bool) $request->input('actif'));
+  //   }
+
+  //   $sort = in_array($request->input('sort'), ['nom', 'created_at'], true)
+  //     ? $request->input('sort')
+  //     : 'nom';
+  //   $direction = $request->input('direction') === 'desc' ? 'desc' : 'asc';
+
+  //   $fournisseurs = $query
+  //     ->orderBy($sort, $direction)
+  //     ->paginate($request->integer('per_page', 25))
+  //     ->withQueryString()
+  //     ->through(fn(Fournisseur $f) => [
+  //       'id'                 => $f->id,
+  //       'nom'                => $f->nom,
+  //       'contact'            => $f->contact,
+  //       'telephone'          => $f->telephone,
+  //       'email'              => $f->email,
+  //       'adresse'            => $f->adresse,
+  //       'actif'              => (bool) $f->actif,
+  //       'commandes_count'    => (int) $f->commandes_count,
+  //       'paiements_count'    => (int) $f->paiements_count,
+  //       'solde_du'           => (float) ($f->solde_du ?? 0),
+  //       'created_at'         => $f->created_at->toIso8601String(),
+  //     ]);
+
+  //   $totaux = [
+  //     'total_fournisseurs' => Fournisseur::actif()->count(),
+  //     'total_solde_du'     => (float) CommandeFournisseur::query()
+  //       ->whereNotIn('statut', ['annulee'])
+  //       ->sum('reste_a_payer'),
+  //     // 'total_solde_du'     => (float) Fournisseur::query()
+  //     //     ->whereHas('commandes', fn ($q) => $q->where('statut', '!=', 'annulee')->where('reste_a_payer', '>', 0))
+  //     //     ->sum(fn ($f) => $f->solde_du),
+  //   ];
+
+  //   return Inertia::render('fournisseurs/Index', [
+  //     'fournisseurs' => $fournisseurs,
+  //     'totaux'       => $totaux,
+  //     'filters'      => [
+  //       'search'    => $request->search,
+  //       'actif'     => $request->actif,
+  //       'sort'      => $sort,
+  //       'direction' => $direction,
+  //       'per_page'  => $request->integer('per_page', 25),
+  //     ],
+  //   ]);
+  // }
+
   public function index(Request $request)
   {
     $request->validate([
@@ -27,9 +96,30 @@ class FournisseurController extends Controller
       'direction' => 'nullable|in:asc,desc',
     ]);
 
+    $statutsExclus = FactureFournisseur::STATUTS_NON_COMPTABILISES;
+    $placeholders  = implode(',', array_fill(0, count($statutsExclus), '?'));
+
+    $factureDue = "GREATEST(
+        ff.montant_ttc - COALESCE((
+            SELECT SUM(p.montant)
+            FROM paiements_fournisseurs p
+            WHERE p.facture_fournisseur_id = ff.id
+        ), 0),
+        0
+    )";
+
+    $soldeDuSubquery = "
+        SELECT COALESCE(SUM($factureDue), 0)
+        FROM factures_fournisseurs ff
+        WHERE ff.fournisseur_id = fournisseurs.id
+          AND ff.deleted_at IS NULL
+          AND ff.statut NOT IN ($placeholders)
+    ";
+
     $query = Fournisseur::query()
-      ->withCount(['commandes', 'paiements'])
-      ->withSum(['commandes as solde_du' => fn($q) => $q->where('statut', '!=', 'annulee')], 'reste_a_payer');
+    ->withCount(['commandes', 'paiements'])
+    ->select('fournisseurs.*')
+    ->selectRaw("($soldeDuSubquery) as solde_du", $statutsExclus);
 
     if ($request->filled('search')) {
       $query->recherche($request->input('search'));
@@ -48,28 +138,31 @@ class FournisseurController extends Controller
       ->paginate($request->integer('per_page', 25))
       ->withQueryString()
       ->through(fn(Fournisseur $f) => [
-        'id'                 => $f->id,
-        'nom'                => $f->nom,
-        'contact'            => $f->contact,
-        'telephone'          => $f->telephone,
-        'email'              => $f->email,
-        'adresse'            => $f->adresse,
-        'actif'              => (bool) $f->actif,
-        'commandes_count'    => (int) $f->commandes_count,
-        'paiements_count'    => (int) $f->paiements_count,
-        'solde_du'           => (float) ($f->solde_du ?? 0),
-        'created_at'         => $f->created_at->toIso8601String(),
+        'id'              => $f->id,
+        'nom'             => $f->nom,
+        'contact'         => $f->contact,
+        'telephone'       => $f->telephone,
+        'email'           => $f->email,
+        'adresse'         => $f->adresse,
+        'actif'           => (bool) $f->actif,
+        'commandes_count' => (int) $f->commandes->count(),
+        'paiements_count' => (int) $f->paiements->count(),
+        'solde_du'        => (float) ($f->solde_du ?? 0),
+        'created_at'      => $f->created_at->toIso8601String(),
       ]);
+
+    // Total global calculé avec exactement la même formule
+    $totalSoldeDu = (float) DB::table('factures_fournisseurs as ff')
+      ->whereNull('ff.deleted_at')
+      ->whereNotIn('ff.statut', $statutsExclus)
+      ->selectRaw("COALESCE(SUM($factureDue), 0) as total")
+      ->value('total');
 
     $totaux = [
       'total_fournisseurs' => Fournisseur::actif()->count(),
-      'total_solde_du'     => (float) CommandeFournisseur::query()
-        ->whereNotIn('statut', ['annulee'])
-        ->sum('reste_a_payer'),
-      // 'total_solde_du'     => (float) Fournisseur::query()
-      //     ->whereHas('commandes', fn ($q) => $q->where('statut', '!=', 'annulee')->where('reste_a_payer', '>', 0))
-      //     ->sum(fn ($f) => $f->solde_du),
+      'total_solde_du'     => $totalSoldeDu,
     ];
+
 
     return Inertia::render('fournisseurs/Index', [
       'fournisseurs' => $fournisseurs,

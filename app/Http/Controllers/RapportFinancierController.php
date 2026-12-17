@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Client;
 use App\Models\CommandeFournisseur;
+use App\Models\FactureFournisseur;
 use App\Models\MouvementStock;
 use App\Models\Produit;
 use App\Models\Vente;
@@ -33,6 +34,8 @@ class RapportFinancierController extends Controller
     $debut = Carbon::parse($dateDebut)->startOfDay();
     $fin   = Carbon::parse($dateFin)->endOfDay();
 
+    $statutsExclus = FactureFournisseur::STATUTS_NON_COMPTABILISES;
+
     // ============================================================
     // 1. COMPTE DE RÉSULTAT SIMPLIFIÉ
     // ============================================================
@@ -52,7 +55,7 @@ class RapportFinancierController extends Controller
 
     // Marge brute
     $margeBrute = $ca - $cogs;
-    $tauxMarge = $ca > 0 ? round(($margeBrute / $ca) * 100, 1) : 0;
+    $tauxMarge  = $ca > 0 ? round(($margeBrute / $ca) * 100, 1) : 0;
 
     // Encaissements réels
     $encaissements = (float) Vente::whereNull('annulee_at')
@@ -71,13 +74,28 @@ class RapportFinancierController extends Controller
     // Encaissements clients
     $encaisseClients = $encaissements;
 
-    // Paiements fournisseurs
-    $payeFournisseurs = (float) \App\Models\PaiementFournisseur::whereBetween('date_paiement', [$debut, $fin])
+    // Paiements fournisseurs de la période
+    // ⚠️ Table "paiements" (pas "paiement_fournisseurs")
+    $payeFournisseurs = (float) DB::table('paiements_fournisseurs')
+      ->whereBetween('date_paiement', [$debut, $fin])
       ->sum('montant');
 
-    // Dettes fournisseurs actuelles
-    $dettesFournisseurs = (float) CommandeFournisseur::whereNotIn('statut', ['annulee'])
-      ->sum('reste_a_payer');
+    // Dettes fournisseurs actuelles — MÊME FORMULE QUE LA LISTE FOURNISSEURS
+    // dû = Σ max(0, montant_ttc − Σ paiements) des factures comptabilisées
+    $factureDue = "GREATEST(
+        ff.montant_ttc - COALESCE((
+            SELECT SUM(p.montant)
+            FROM paiements_fournisseurs p
+            WHERE p.facture_fournisseur_id = ff.id
+        ), 0),
+        0
+    )";
+
+    $dettesFournisseurs = (float) DB::table('factures_fournisseurs as ff')
+      ->whereNull('ff.deleted_at')
+      ->whereNotIn('ff.statut', $statutsExclus)
+      ->selectRaw("COALESCE(SUM($factureDue), 0) as total")
+      ->value('total');
 
     // Créances clients actuelles
     $creancesClients = (float) Client::where('solde_actuel', '>', 0)->sum('solde_actuel');
@@ -92,9 +110,9 @@ class RapportFinancierController extends Controller
       ->join('stocks', 'produits.id', '=', 'stocks.produit_id')
       ->where('produits.actif', true)
       ->selectRaw('
-                COALESCE(SUM(stocks.quantite * produits.prix_achat), 0) as valeur_achat,
-                COALESCE(SUM(stocks.quantite * produits.prix_vente_detail), 0) as valeur_vente
-            ')
+            COALESCE(SUM(stocks.quantite * produits.prix_achat), 0) as valeur_achat,
+            COALESCE(SUM(stocks.quantite * produits.prix_vente_detail), 0) as valeur_vente
+        ')
       ->first();
 
     // ============================================================
@@ -104,11 +122,11 @@ class RapportFinancierController extends Controller
       ->whereNull('annulee_at')
       ->where('created_at', '>=', now()->subMonths(6)->startOfMonth())
       ->selectRaw('
-                DATE_FORMAT(created_at, "%Y-%m") as mois,
-                COUNT(*) as nb_ventes,
-                SUM(total) as ca,
-                SUM(montant_paye) as encaisse
-            ')
+            DATE_FORMAT(created_at, "%Y-%m") as mois,
+            COUNT(*) as nb_ventes,
+            SUM(total) as ca,
+            SUM(montant_paye) as encaisse
+        ')
       ->groupBy('mois')
       ->orderBy('mois')
       ->get()
@@ -122,25 +140,27 @@ class RapportFinancierController extends Controller
     // ============================================================
     // 5. RATIOS
     // ============================================================
+    $nbVentes = Vente::whereNull('annulee_at')
+      ->whereBetween('created_at', [$debut, $fin])
+      ->count();
+
     $ratios = [
-      'taux_marge'          => $tauxMarge,
-      'panier_moyen'        => $ca > 0
-        ? round($ca / Vente::whereNull('annulee_at')->whereBetween('created_at', [$debut, $fin])->count(), 0)
-        : 0,
-      'taux_recouvrement'   => $ca > 0 ? round(($encaissements / $ca) * 100, 1) : 0,
-      'rotation_stock'      => (float) $valeurStock->valeur_achat > 0
+      'taux_marge'        => $tauxMarge,
+      'panier_moyen'      => $nbVentes > 0 ? round($ca / $nbVentes, 0) : 0,
+      'taux_recouvrement' => $ca > 0 ? round(($encaissements / $ca) * 100, 1) : 0,
+      'rotation_stock'    => (float) ($valeurStock->valeur_achat ?? 0) > 0
         ? round($cogs / (float) $valeurStock->valeur_achat, 2)
         : 0,
     ];
 
     return Inertia::render('rapports/Financier', [
       'compteResultat' => [
-        'ca'           => $ca,
-        'cogs'         => $cogs,
-        'marge_brute'  => $margeBrute,
-        'taux_marge'   => $tauxMarge,
+        'ca'            => $ca,
+        'cogs'          => $cogs,
+        'marge_brute'   => $margeBrute,
+        'taux_marge'    => $tauxMarge,
         'encaissements' => $encaissements,
-        'creances'     => $creances,
+        'creances'      => $creances,
       ],
       'tresorerie' => [
         'encaisse_clients'    => $encaisseClients,
@@ -150,8 +170,8 @@ class RapportFinancierController extends Controller
         'dettes_fournisseurs' => $dettesFournisseurs,
       ],
       'stock' => [
-        'valeur_achat' => (float) $valeurStock->valeur_achat,
-        'valeur_vente' => (float) $valeurStock->valeur_vente,
+        'valeur_achat' => (float) ($valeurStock->valeur_achat ?? 0),
+        'valeur_vente' => (float) ($valeurStock->valeur_vente ?? 0),
       ],
       'evolutionMensuelle' => $evolutionMensuelle,
       'ratios'             => $ratios,
@@ -161,7 +181,6 @@ class RapportFinancierController extends Controller
       ],
     ]);
   }
-
 
   public function export(Request $request, ExportService $export)
   {
