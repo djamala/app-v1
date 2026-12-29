@@ -98,6 +98,8 @@ class RoleSeeder extends Seeder
             'rapports.clients.export',
             'rapports.financier.view',
             'rapports.financier.export',
+            'rapports.fournisseurs.view',
+            'rapports.fournisseurs.export',
         ]);
 
         // ============ LECTEUR (lecture seule) ============

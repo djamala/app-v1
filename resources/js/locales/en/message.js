@@ -129,6 +129,7 @@ export default {
     stock_report: 'Stock Report',
     clients_report: 'Customers Report',
     financial_report: 'Financial Report',
+    suppliers_report: 'Suppliers report',
 
     // ==============================================================
     // UTILISATEURS

@@ -15,6 +15,7 @@ use App\Http\Controllers\ProduitController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RapportClientController;
 use App\Http\Controllers\RapportFinancierController;
+use App\Http\Controllers\RapportFournisseurController;
 use App\Http\Controllers\RapportStockController;
 use App\Http\Controllers\RapportVenteController;
 use App\Http\Controllers\ReceptionController;
@@ -220,6 +221,7 @@ Route::middleware('auth')->group(function () {
   Route::get('/rapports/stock',     [RapportStockController::class, 'index'])->name('rapports.stock');
   Route::get('/rapports/clients',   [RapportClientController::class, 'index'])->name('rapports.clients');
   Route::get('/rapports/financier', [RapportFinancierController::class, 'index'])->name('rapports.financier');
+  Route::get('/rapports/fournisseurs', [RapportFournisseurController::class, 'index'])->name('rapports.fournisseurs');
 
   Route::get('/rapports/ventes/export',    [RapportVenteController::class, 'export'])->name('rapports.ventes.export');
   Route::get('/rapports/stock/export',     [RapportStockController::class, 'export'])->name('rapports.stock.export');
@@ -248,7 +250,7 @@ Route::middleware('auth')->group(function () {
   Route::resource('factures-fournisseurs', FactureFournisseurController::class)->parameters(['factures-fournisseurs' => 'facture'])->only(['index', 'create', 'store', 'show']);
   Route::post('factures-fournisseurs/{facture}/paiements',[FactureFournisseurController::class, 'storePaiement'])->name('factures-fournisseurs.paiements.store');
   Route::post('factures-fournisseurs/{facture}/annuler', [FactureFournisseurController::class, 'annuler'])->name('factures-fournisseurs.annuler');
-  
+
 });
 
 require __DIR__ . '/auth.php';

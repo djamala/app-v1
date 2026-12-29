@@ -400,14 +400,14 @@ export const nav = [
         key: 'fournisseurs.receptions',
         labelKey: 'navigation.receptions',
         icon: 'ri:inbox-archive-line',
-        route: 'receptions.index',
+        route: 'receptions.index'
         // can: 'fournisseurs.receptions.view'
       },
       {
         key: 'fournisseurs.factures',
         labelKey: 'navigation.invoices',
         icon: 'ri:bill-line',
-        route: 'factures-fournisseurs.index',
+        route: 'factures-fournisseurs.index'
         // can: 'fournisseurs.factures.view'
       }
     ]
@@ -448,6 +448,13 @@ export const nav = [
         icon: 'ri:bank-card-line',
         route: 'rapports.financier',
         can: 'rapports.financier.view'
+      },
+      {
+        key: 'rapports.fournisseurs',
+        labelKey: 'navigation.suppliers_report',
+        icon: 'ri:truck-line',
+        route: 'rapports.fournisseurs',
+        can: 'rapports.fournisseurs.view'
       }
     ]
   },

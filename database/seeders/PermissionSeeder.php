@@ -146,6 +146,9 @@ class PermissionSeeder extends Seeder
             'rapports.financier.view',
             'rapports.financier.export',
 
+            'rapports.fournisseurs.view',
+            'rapports.fournisseurs.export',
+
             // ==============================================================
             // UTILISATEURS
             // ==============================================================
